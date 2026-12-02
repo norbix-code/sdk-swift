@@ -11,20 +11,23 @@ import NorbixCore
 public extension MembershipModule {
     /// Signs a user in with a social provider in the system browser auth
     /// session: `beginNativeSocialSignIn` → `ASWebAuthenticationSession` →
-    /// `completeNativeSocialSignIn`.
+    /// `completeNativeSocialSignIn`. For Apple, `signInWithApple` (native,
+    /// no browser) is the better choice.
     ///
     /// ```swift
     /// let result = try await client.membership.signInWithSocialProvider(
-    ///     "google", mode: "ios", callbackURLScheme: "com.example.app",
+    ///     "google", returnUrl: "com.example.app://auth/callback",
     ///     presentationContextProvider: self
     /// )
     /// ```
     ///
     /// - Parameters:
     ///   - provider: google, apple, microsoft, github, facebook, x or okta.
-    ///   - mode: the integration's OAuth mode whose Callback URL is your app's
-    ///     scheme URL, for example `ios` with `com.example.app://auth/callback`.
-    ///   - callbackURLScheme: your app's scheme without `://` (`com.example.app`).
+    ///   - returnUrl: your app link with your own scheme, for example
+    ///     `com.example.app://auth/callback`, saved in the project's
+    ///     Membership → app return addresses. The session's
+    ///     `callbackURLScheme` is its scheme (`com.example.app`). A universal
+    ///     link (https) cannot end the session: use the begin / complete pair.
     ///   - presentationContextProvider: gives the window the session is shown
     ///     over.
     ///   - prefersEphemeralWebBrowserSession: `true` shares no cookies with
@@ -33,18 +36,19 @@ public extension MembershipModule {
     /// - Returns: `.signedIn` (the client now uses the token), `.linkCode`
     ///   or `.failed(error:)` — see `completeNativeSocialSignIn`.
     /// - Throws: `ASWebAuthenticationSessionError.canceledLogin` when the user
-    ///   closes the sheet; `NorbixError` when the session cannot start
+    ///   closes the sheet; `NorbixError` when `returnUrl` has no app scheme
+    ///   (`NORBIX_SOCIAL_RETURN_URL`), the session cannot start
     ///   (`NORBIX_SOCIAL_SESSION_START`) or the exchange is refused.
     @MainActor
     func signInWithSocialProvider(
         _ provider: String,
-        mode: String,
-        callbackURLScheme: String,
+        returnUrl: String,
         presentationContextProvider: any ASWebAuthenticationPresentationContextProviding,
         prefersEphemeralWebBrowserSession: Bool = false,
         env: String? = nil
     ) async throws -> SocialSignInResult {
-        let start = try beginNativeSocialSignIn(provider, mode: mode, env: env)
+        let callbackURLScheme = try SocialCallbackScheme.of(returnUrl: returnUrl)
+        let start = try beginNativeSocialSignIn(provider, returnUrl: returnUrl, env: env)
         let callback = try await NorbixAuthenticationSession.run(
             url: start.url,
             callbackURLScheme: callbackURLScheme,

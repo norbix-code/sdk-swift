@@ -25,20 +25,18 @@ final class MembershipSocialTests: XCTestCase {
         XCTAssertNil(mock.lastRequest)
     }
 
-    func testSocialSignInUrlEncodesModeAndReturnUrl() throws {
+    func testSocialSignInUrlEncodesReturnUrlAndSendsNoMode() throws {
         let url = try makeClient(MockHTTPExecutor()).membership.socialSignInUrl(
             "github",
-            mode: "Admin portal & app",
             returnUrl: "https://app.example.com/oauth/callback?next=/a b&x=1"
         )
         XCTAssertEqual(
             url,
             "https://api.test/v3/membership/auth/social/github?projectId=pr_1"
-                + "&mode=Admin%20portal%20%26%20app"
                 + "&returnUrl=https%3A%2F%2Fapp.example.com%2Foauth%2Fcallback%3Fnext%3D%2Fa%20b%26x%3D1"
         )
         let items = URLComponents(string: url)?.queryItems ?? []
-        XCTAssertEqual(items.first { $0.name == "mode" }?.value, "Admin portal & app")
+        XCTAssertNil(items.first { $0.name == "mode" }, "OAuth modes are gone from the start")
         XCTAssertEqual(
             items.first { $0.name == "returnUrl" }?.value,
             "https://app.example.com/oauth/callback?next=/a b&x=1"
@@ -82,18 +80,18 @@ final class MembershipSocialTests: XCTestCase {
         XCTAssertNil(mock.lastRequest?.value(forHTTPHeaderField: "Authorization"))
     }
 
-    func testStartLinkIdentityPostsProviderModeAndReturnUrl() async throws {
+    func testStartLinkIdentityPostsProviderAndReturnUrl() async throws {
         let mock = MockHTTPExecutor()
         mock.responseBody = Data(#"{"authorizeUrl":"https://accounts.example/authorize"}"#.utf8)
         _ = try await makeClient(mock).membership.startLinkIdentity([
-            "userId": "usr_1", "provider": "google", "mode": "app",
+            "userId": "usr_1", "provider": "google",
             "returnUrl": "https://app.example.com/settings",
         ])
         XCTAssertEqual(mock.lastRequest?.httpMethod, "POST")
         XCTAssertEqual(mock.lastRequest?.url?.absoluteString,
                        "https://api.test/v3/membership/auth/usr_1/link-identity/start")
         XCTAssertEqual(try body(mock), [
-            "provider": "google", "mode": "app", "returnUrl": "https://app.example.com/settings",
+            "provider": "google", "returnUrl": "https://app.example.com/settings",
         ])
         XCTAssertEqual(mock.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer jwt-1")
     }
@@ -126,11 +124,22 @@ final class MembershipSocialTests: XCTestCase {
 
     func testSocialSignInUrlCarriesTheCodeChallengeLast() throws {
         let url = try makeClient(MockHTTPExecutor()).membership.socialSignInUrl(
-            "google", mode: "app", returnUrl: "https://app.test/cb", codeChallenge: challenge
+            "google", returnUrl: "myapp://auth/callback", codeChallenge: challenge
         )
         XCTAssertEqual(
             url,
-            "https://api.test/v3/membership/auth/social/google?projectId=pr_1&mode=app"
+            "https://api.test/v3/membership/auth/social/google?projectId=pr_1"
+                + "&returnUrl=myapp%3A%2F%2Fauth%2Fcallback&codeChallenge=\(challenge)"
+        )
+    }
+
+    func testSocialSignInUrlKeepsAnHttpsReturnUrl() throws {
+        let url = try makeClient(MockHTTPExecutor()).membership.socialSignInUrl(
+            "google", returnUrl: "https://app.test/cb", codeChallenge: challenge
+        )
+        XCTAssertEqual(
+            url,
+            "https://api.test/v3/membership/auth/social/google?projectId=pr_1"
                 + "&returnUrl=https%3A%2F%2Fapp.test%2Fcb&codeChallenge=\(challenge)"
         )
     }
