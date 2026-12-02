@@ -33,7 +33,7 @@
 Project users can sign in with Google, Apple, Microsoft, GitHub, Facebook, X or
 Okta. The project's enabled providers are in the public config
 (`publicProjects.getPublicProjectConfig` → `auth.socialSignIn`: `provider`,
-`displayName`, `startPath`).
+`displayName`, `startPath`, `startUrl`, `callbackUrl`).
 
 ```swift
 // 1. PKCE: keep the verifier in memory; only the challenge travels.
@@ -62,6 +62,21 @@ _ = try await client.membership.linkIdentity(["userId": "usr_…", "code": linkC
 - `socialSignInUrl(_:mode:returnUrl:)` puts the project id and a non-PROD env
   in the query, because a navigation sends no headers. The start and the
   provider callback have no call method.
+- The start runs on the project's own API host. `auth.socialSignIn[].startUrl`
+  is the absolute start on that host. `socialSignInUrl` still builds the link
+  on the shared API host: the gateway sends that start once (302) to the same
+  start on the project host, so it keeps working.
+- The redirect URI to register at the provider (Google, Apple, …) is
+  `auth.socialSignIn[].callbackUrl`, or the integration's `callbackUrl`
+  (`GET /v3/membership/integrations/{id}`, for the environment asked for). It
+  is on the project host and names the environment:
+  `https://pr-<32 hex>.api.<domain>/v3/membership/auth/social/<provider>/callback/<projectId>/<ENV>`.
+  Register one URI per environment that signs users in (users land in that
+  environment). An environment without its own copy of the integration uses
+  the PROD copy, so the PROD OAuth client must list that environment's URI
+  too. For Apple, also add the project host under the Services ID's "Domains
+  and Subdomains". This is not your `returnUrl`, which is where your app gets
+  the code.
 - `exchangeSocialSignInCode` sends no credentials, even when the client has a
   key or a JWT: the gateway refuses an old token on any route, and the
   exchange is how a user signs in again.
