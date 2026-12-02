@@ -11,9 +11,9 @@ Not in scope: native "Sign in with Apple" / Google id-token sign-in (the gateway
 2. [done] feat(membership): native pair `beginNativeSocialSignIn(_:mode:env:)` → `NativeSocialSignInStart(url, codeVerifier, provider, env)` and `completeNativeSocialSignIn(callbackUrl:codeVerifier:env:)` → `SocialSignInResult` (`.signedIn` / `.linkCode` / `.failed`); `SocialSignInReturn.parse(_:)`; `socialSignInUrl(env:)`; names match the Kotlin SDK's plan for the same case; unit tests
 3. [done] feat(membership): `signInWithSocialProvider` on `ASWebAuthenticationSession`, only `#if canImport(AuthenticationServices) && (os(iOS) || os(macOS) || os(visionOS))` (the package also targets tvOS / watchOS, where `presentationContextProvider` does not exist); completion handler `@Sendable` so Swift 6 never traps on an off-main callback; checked with `xcodebuild build -scheme NorbixApi -destination generic/platform=iOS|tvOS|watchOS|visionOS` (all four compile)
 4. [done] docs(membership): types `PublicSocialSignInDto.startUrl/callbackUrl`, `MembershipIntegrationDto.callbackUrl`
-   decision(types): this SDK has no generated DTO types (no `scripts/` in the repo; `getPublicProjectConfig` and `hub.membership.getMembershipIntegration` answer untyped `[String: Any]`), so there is no type to extend; the fields are already readable as dictionary keys. Documented in the two methods' doc comments, docs/api/public_projects.md and docs/hub/membership.md. No typed layer invented.
+   decision(types): this SDK has no generated DTO types (the `references/` DTO folder and the sync-types targets were removed in `68b70cd`; `scripts/generate_endpoints.py` is dev-only and gitignored; `getPublicProjectConfig` and `hub.membership.getMembershipIntegration` answer untyped `[String: Any]`), so there is no type to extend; the fields are already readable as dictionary keys. Documented in the two methods' doc comments, docs/api/public_projects.md and docs/hub/membership.md. No typed layer invented.
 5. [done] docs(membership): iOS flow (ASWebAuthenticationSession, `mode=ios` with the app-scheme Callback URL, PKCE, the redirect URI per env, Apple Domains and Subdomains, errors), not supported (native id token), "not run on a device"
-6. [doing] build + test, ship with `nbx-ship` — `swift build` complete; `swift test` 587 XCTest tests (Api 211, Core 25, Hub 351), 0 failures; 11 new
+6. [done] build + test, ship with `nbx-ship` — `swift build` complete; `swift test` 587 XCTest tests (Api 211, Core 25, Hub 351), 0 failures; 11 new
 
 ## Changes
 | file | what changed | plan step # |
@@ -33,6 +33,9 @@ Not in scope: native "Sign in with Apple" / Google id-token sign-in (the gateway
 
 ## Findings
 - The old docs example opened the start with an https `returnUrl` inside `ASWebAuthenticationSession`: an app cannot get that callback (and an app scheme is refused as `returnUrl`). Fixed here: native apps use `mode`.
+- `scripts/generate_endpoints.py` (dev-only, gitignored) rewrites `Sources/*/Modules/<Module>.swift` and `docs/api/*.md` whole. The social code and docs in `MembershipModule.swift`, `PublicProjectsModule.swift`, the hub `MembershipModule.swift` and `docs/api/membership.md` were already hand-written before this task; a regenerate would drop them (and this task's `socialSignInUrl(env:)` and doc comments). The new pair and helper are in their own files (`MembershipModule+NativeSocialSignIn.swift`, `MembershipModule+AuthenticationSession.swift`), which the generator does not write. Open.
+- `signInWithSocialProvider`: cancelling the calling `Task` does not close the auth sheet (no `withTaskCancellationHandler`); the user closes it (`canceledLogin`). Open.
+- `signInWithSocialProvider` works only with an app-scheme Callback URL; a universal link needs the pair (documented). Open (by design).
 - The exchange answers `expiresAt`, while `AuthResponse` (password sign-in) decodes `expiration`; `exchangeSocialSignInCode` (untyped) is unaffected, the new pair maps it. Fixed here for the pair.
 - The main checkout `sdks/norbix-swift` is behind `origin/main` (its `Package.swift` still says tools 5.9; `origin/main` says 6.0). Not touched (rule: never touch the main checkout). Open.
 
