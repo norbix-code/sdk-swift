@@ -254,6 +254,13 @@ public final class MembershipModule: Sendable {
         )
     }
 
+    /// `GET /{version}/membership/integrations/{id}` — one membership
+    /// integration (`MembershipIntegrationDto`). For a social provider,
+    /// `item.callbackUrl` is the redirect URI to register at the provider:
+    /// `https://pr-<32 hex>.api.<domain>/v3/membership/auth/social/<provider>/callback/<projectId>/<ENV>`
+    /// for the environment asked for (`nil` for a provider with no sign-in or
+    /// an install with no public address). The answer is untyped: read it as
+    /// a dictionary key.
     public func getMembershipIntegration(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
         try await transport.send(
             path: "/{version}/membership/integrations/{id}",
