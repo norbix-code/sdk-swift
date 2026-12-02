@@ -279,14 +279,22 @@ public final class MembershipModule: Sendable {
     /// allowed origins. It gets `?code=…&provider=…` (or `?error=…`); trade the
     /// code with `exchangeSocialSignInCode` within 2 minutes. `codeChallenge`:
     /// PKCE S256 from `PkcePair.create()`; the exchange then needs
-    /// `"codeVerifier"`.
+    /// `"codeVerifier"`. `env`: this link's environment (default: the
+    /// client's); the exchange must use the same one.
+    ///
+    /// The link is on the project's own host, like the calls (the shared host
+    /// refuses a project of another region with `CM-ERRORS-PROJECTS-040`).
+    /// A native app does not use `returnUrl` (an app scheme is refused): use
+    /// `beginNativeSocialSignIn` with the app's `mode`.
     public func socialSignInUrl(
-        _ provider: String, mode: String? = nil, returnUrl: String? = nil, codeChallenge: String? = nil
+        _ provider: String, mode: String? = nil, returnUrl: String? = nil, codeChallenge: String? = nil,
+        env: String? = nil
     ) -> String {
         transport.navigationUrl(
             path: "/{version}/membership/auth/social/{provider}",
             pathParams: ["provider": provider],
-            query: [("mode", mode), ("returnUrl", returnUrl), ("codeChallenge", codeChallenge)]
+            query: [("mode", mode), ("returnUrl", returnUrl), ("codeChallenge", codeChallenge)],
+            env: env
         )
     }
 
