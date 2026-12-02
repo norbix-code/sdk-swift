@@ -60,7 +60,7 @@ public final class NorbixApiClient: Sendable {
         // (`NorbixDefaults.projectApiBaseUrl`): the project's own host
         // wherever the address serves one (norbix.ai, a `{projectHostLabel}`
         // template, a pasted project host), otherwise the address as given.
-        // Browser links use the shared address.
+        // Browser links (the social sign-in start) use the same host.
         var config = config
         let managed = config.baseUrl == NorbixDefaults.apiBaseUrl
         self.managedBaseUrl = managed

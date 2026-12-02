@@ -109,8 +109,8 @@ public enum NorbixDefaults {
     ///   record follows the project's region);
     /// - any other address is used as given.
     ///
-    /// `shared` is the same address without a project label (the social
-    /// sign-in link is built on it). With a project id that is not a Norbix
+    /// `shared` is the same address without a project label. Calls and the
+    /// social sign-in link both use `project`. With a project id that is not a Norbix
     /// id, `project` is `shared`. Scheme, port and path are kept as given.
     /// Never throws.
     public static func projectApiBaseUrl(
