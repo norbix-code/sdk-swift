@@ -843,24 +843,32 @@ and `hub.ai` (`getEmbeddingIntegrations`,
 ## Social sign-in and link identity
 
 Google, Apple, Microsoft, GitHub, Facebook, X and Okta for project users.
-The start link is on the project's own API host.
+On a phone, sign in **natively** first; the browser way works for every
+provider.
 
-- **iOS, macOS, visionOS:** `client.membership.signInWithSocialProvider(_:mode:callbackURLScheme:presentationContextProvider:)`
-  runs the whole flow in `ASWebAuthenticationSession` (`callbackURLScheme` =
-  your app's scheme, a `presentationContextProvider` set). It uses the
-  platform-free pair `beginNativeSocialSignIn(_:mode:env:)` → `url` +
-  `codeVerifier`, and `completeNativeSocialSignIn(callbackUrl:codeVerifier:env:)`
-  → `.signedIn` / `.linkCode` / `.failed(error:)`. Use an integration
-  **mode** (for example `ios`) whose Callback URL is your app's scheme URL —
-  not `returnUrl`, which refuses an app scheme. PKCE is built in.
-- **Web:** `socialSignInUrl` (or the public config's `startUrl`) with
-  `returnUrl`, then `exchangeSocialSignInCode` on the return page.
+- **Sign in with Apple (built in):** `client.membership.signInWithApple(presentationAnchor:)`
+  on iOS, macOS and visionOS. It uses AuthenticationServices (a system
+  framework, no new dependency), makes a nonce, and sends Apple's ID token to
+  Norbix. Add the **Sign in with Apple** capability in Xcode; your app's
+  bundle id must be the Apple integration's **App Bundle Identifier**.
+- **Google Sign-In SDK → ID token:** `signInWithIdToken(provider: "google", idToken: user.idToken.tokenString)`.
+  Add your iOS client id to the Google integration's native client ids.
+- **Facebook Limited Login → ID token:** `signInWithIdToken(provider: "facebook", idToken:rawNonce:)`.
+- `NorbixNonce.make()` → `(raw, sha256Hex)` for apps that run the provider's
+  SDK themselves.
+- **Browser way:** `signInWithSocialProvider(_:returnUrl:presentationContextProvider:)`
+  runs `ASWebAuthenticationSession`; `returnUrl` is your app link
+  (`com.example.app://auth/callback`), saved in the project's Membership →
+  app return addresses; the callback scheme is taken from it. The pair
+  `beginNativeSocialSignIn(_:returnUrl:env:)` /
+  `completeNativeSocialSignIn(callbackUrl:codeVerifier:env:)` does the same
+  with your own session code (and with a universal link). PKCE is built in.
+- **Web:** `socialSignInUrl(_:returnUrl:codeChallenge:env:)` (or the public
+  config's `startUrl`), then `exchangeSocialSignInCode` on the return page.
 - **Link:** `startLinkIdentity` and `linkIdentity`.
-- Register the redirect URI `callbackUrl` (one per environment; Apple also
-  needs the project host under "Domains and Subdomains").
-- Native "Sign in with Apple" / Google id-token sign-in is not supported (the
-  gateway has no id-token exchange).
-- The native flow has not been run on a device or simulator yet.
+- OAuth modes are gone: no `mode` parameter any more.
+- Not run on a device or simulator yet; checked by unit tests and by
+  compiling for every Apple platform.
 
 See [docs/api/membership.md](docs/api/membership.md#social-sign-in-and-link-identity).
 
