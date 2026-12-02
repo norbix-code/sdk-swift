@@ -72,7 +72,10 @@ environment's URI too. **Apple:** add the URI to the Services ID's "Return
 URLs" and the project host (`pr-<32 hex>.api.<domain>`) under "Domains and
 Subdomains".
 
-**3a. One call (iOS, macOS, visionOS):**
+**3a. One call (iOS, macOS, visionOS)** — for a Callback URL on an app
+scheme. With a universal link (https) as the Callback URL, the session's
+`callbackURLScheme` does not apply: use the pair (3b) and pass the URL your
+app's link handler receives to `completeNativeSocialSignIn`.
 
 ```swift
 import AuthenticationServices
