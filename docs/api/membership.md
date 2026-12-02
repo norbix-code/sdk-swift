@@ -25,6 +25,9 @@
 | `linkIdentity` | `POST` | `/{version}/membership/auth/{UserId}/link-identity` | `project` |
 | `exchangeSocialSignInCode` | `POST` | `/{version}/membership/auth/social/{Provider}/exchange` | `unauthenticated` |
 | `socialSignInUrl` | — | builds `GET /{version}/membership/auth/social/{provider}?projectId=…` (a URL, not a call) | — |
+| `beginNativeSocialSignIn` | — | builds the start with `mode` and a PKCE challenge; answers `url` + `codeVerifier` (not a call) | — |
+| `completeNativeSocialSignIn` | `POST` | reads the callback URL; for a sign-in code calls `/{version}/membership/auth/social/{Provider}/exchange` | `unauthenticated` |
+| `signInWithSocialProvider` | — | iOS / macOS / visionOS: begin → `ASWebAuthenticationSession` → complete | — |
 | `verifyEmailAddress(token:)` | `POST` | `/{version}/membership/userauth/email-verification/confirm` | `optional` |
 | `resendEmailAddressVerification(email:)` | `POST` | `/{version}/membership/userauth/email-verification/resend` | `optional` |
 
@@ -35,68 +38,193 @@ Okta. The project's enabled providers are in the public config
 (`publicProjects.getPublicProjectConfig` → `auth.socialSignIn`: `provider`,
 `displayName`, `startPath`, `startUrl`, `callbackUrl`).
 
+The flow on every platform: the browser opens the **start** on the project's
+own API host → the provider → the gateway's **callback** (same host) → your
+app's page or scheme URL with `?code=…&provider=…` (a link: `&intent=link`) or
+`?error=…` → your app trades the code with one **exchange** call (2 minutes,
+once).
+
+### iOS, macOS and visionOS (native apps)
+
+> These flows were checked by unit tests and by compiling for iOS, macOS,
+> tvOS, watchOS and visionOS. They have **not** been run on a device or a
+> simulator yet.
+
+A link alone is not enough in an app. Open the start in the **system browser
+auth session** (`ASWebAuthenticationSession`), never in a `WKWebView`: Google
+refuses embedded web views, and the start's cookie must stay in one browser.
+
+**1. Set up the integration (Cloud, once per app).** Give the social
+integration an OAuth **mode** for the app, for example `ios`, whose
+**Callback URL** is your app's scheme URL (`com.example.app://auth/callback`)
+or a universal link (https). Do not use `returnUrl` in an app: it must be
+https on an allowed origin, so an app scheme is refused. Register the scheme
+in the app's `Info.plist` (`CFBundleURLTypes`).
+
+**2. Register the redirect URI at the provider.** It is the gateway's
+callback, not your app's URL:
+`https://pr-<32 hex>.api.<domain>/v3/membership/auth/social/<provider>/callback/<projectId>/<ENV>`.
+Copy it from Cloud, from `auth.socialSignIn[].callbackUrl`, or from the
+integration's `callbackUrl` (`hub.membership.getMembershipIntegration`). Register
+one per environment that signs users in. An environment without its own copy
+of the integration uses the PROD copy, so the PROD OAuth client must list that
+environment's URI too. **Apple:** add the URI to the Services ID's "Return
+URLs" and the project host (`pr-<32 hex>.api.<domain>`) under "Domains and
+Subdomains".
+
+**3a. One call (iOS, macOS, visionOS):**
+
 ```swift
-// 1. PKCE: keep the verifier in memory; only the challenge travels.
-let pkce = PkcePair.create()
-// Open the start URL with ASWebAuthenticationSession (not a WKWebView). It is not a call: it redirects.
+import AuthenticationServices
+import NorbixApi
+
+final class SignInController: UIViewController, ASWebAuthenticationPresentationContextProviding {
+    let client: NorbixApiClient = …
+
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        view.window!
+    }
+
+    @MainActor
+    func signInWithGoogle() async {
+        do {
+            let result = try await client.membership.signInWithSocialProvider(
+                "google",
+                mode: "ios",                         // the mode whose Callback URL is your scheme
+                callbackURLScheme: "com.example.app", // without "://"
+                presentationContextProvider: self
+            )
+            switch result {
+            case .signedIn(_, let auth):  // the client now uses auth.bearerToken
+                print(auth.userId ?? "", auth.expiration as Any)
+            case .linkCode(let provider, let code):
+                break // only after a link start: finish with linkIdentity
+            case .failed(let error, _):
+                print("sign-in failed:", error) // see "Errors" below
+            }
+        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+            // the user closed the sheet
+        } catch {
+            // NorbixError: the exchange was refused (CM-ERRORS-MEMBERSHIP-051, -058, …)
+        }
+    }
+}
+```
+
+**3b. The same with your own session code** (the pair has no platform
+dependency; use it on any platform or with another browser session):
+
+```swift
+// begin: the start URL (project host, mode, PKCE challenge) and the verifier.
+let start = try client.membership.beginNativeSocialSignIn("google", mode: "ios") // env: "TEST" optional
+
+let session = ASWebAuthenticationSession(url: start.url, callbackURLScheme: "com.example.app") { callbackUrl, error in
+    guard let callbackUrl else { return } // error: ASWebAuthenticationSessionError.canceledLogin, …
+    Task {
+        // complete: reads code / provider / intent / error and trades the code with the verifier.
+        let result = try await client.membership.completeNativeSocialSignIn(callbackUrl: callbackUrl, start: start)
+        // .signedIn(provider:auth:) · .linkCode(provider:code:) · .failed(error:provider:)
+    }
+}
+session.presentationContextProvider = self      // required
+session.prefersEphemeralWebBrowserSession = false // true: no cookies shared with Safari
+session.start()                                 // keep a strong reference to `session` until it ends
+```
+
+- **PKCE is required in practice for an app.** `beginNativeSocialSignIn`
+  makes the verifier and sends only the challenge; keep `start.codeVerifier`
+  in memory (never in a URL or on disk). Another app that registered the same
+  scheme cannot use an intercepted code without it.
+- `completeNativeSocialSignIn(callbackUrl:codeVerifier:env:)` calls the
+  gateway only for a sign-in code. An `error=…`, a link code
+  (`intent=link`) or a callback with no code answer at once, with no call.
+  `SocialSignInReturn.parse(url)` reads the callback values on their own.
+- Pass the same `env` to begin and complete (`complete…(callbackUrl:start:)`
+  does it for you): the start puts it in the query, the exchange sends it as
+  `norbix-env`.
+- On success the client stores the token, as `login` does; `auth.expiration`
+  is the exchange's `expiresAt`.
+
+**Not supported:** native "Sign in with Apple"
+(`ASAuthorizationAppleIDProvider`) and the Google Sign-In SDK produce an
+**id token**, and the gateway has no id-token exchange. Apps use the browser
+flow above, also for Apple.
+
+### Web (a page in a browser)
+
+A button can be a plain link to `auth.socialSignIn[].startUrl` (or
+`socialSignInUrl`) with `&returnUrl=<https page>`. `returnUrl` must be absolute
+https (http only on localhost) and its origin in the project's allowed origins
+(or the project's hosted Admin Portal). Without it the mode's Callback URL is
+used. The return page still needs one exchange call:
+
+```swift
+let pkce = PkcePair.create() // optional on the web, recommended
 let start = client.membership.socialSignInUrl(
     "google", returnUrl: "https://app.example.com/oauth/callback", codeChallenge: pkce.codeChallenge
 )
-
-// 2. The return page gets ?code=…&provider=google (or ?error=…). Trade the code within 2 minutes:
+// The return page gets ?code=…&provider=google (or ?error=…). Trade the code within 2 minutes:
 let token = try await client.membership.exchangeSocialSignInCode(
     ["provider": "google", "code": code, "codeVerifier": pkce.codeVerifier]
 ) as? [String: Any]
-// token?["bearerToken"]: the project JWT (a sliding 30 days, never past 90; no refresh token, renewed through onSessionToken)
+// token?["bearerToken"]: the project JWT (no refresh token; renewed through onSessionToken)
+```
 
-// Link another provider to the signed-in user (yourself only):
+### Link another provider to the signed-in user (yourself only)
+
+```swift
 let linkPkce = PkcePair.create()
 let link = try await client.membership.startLinkIdentity([
-    "userId": "usr_…", "provider": "github", "returnUrl": "https://app.example.com/settings",
+    "userId": "usr_…", "provider": "github", "mode": "ios",
     "codeChallenge": linkPkce.codeChallenge,
 ]) as? [String: Any]
-// open link?["authorizeUrl"]; it comes back with ?intent=link&code=…
+// open link?["authorizeUrl"] in the auth session; it comes back with ?intent=link&code=…
+// completeNativeSocialSignIn answers .linkCode(provider:code:) for it (no call); then:
 _ = try await client.membership.linkIdentity(["userId": "usr_…", "code": linkCode, "codeVerifier": linkPkce.codeVerifier])
 ```
 
-- `socialSignInUrl(_:mode:returnUrl:)` puts the project id and a non-PROD env
-  in the query, because a navigation sends no headers. The start and the
-  provider callback have no call method.
-- The start runs on the project's own API host, the host the SDK's calls
-  use (`https://pr-<32 hex>.api.<domain>`), and `socialSignInUrl` builds the
-  link there. `auth.socialSignIn[].startUrl` is the same absolute start. The
-  shared host (`https://api.norbix.ai`) does not redirect it: it is one region
-  and refuses a project processed in another region with
-  `400 CM-ERRORS-PROJECTS-040` before the start runs. Before this fix the SDK
-  built the link on the shared host, so a project outside that region could
-  not sign in with a provider.
-- The redirect URI to register at the provider (Google, Apple, …) is
-  `auth.socialSignIn[].callbackUrl`, or the integration's `callbackUrl`
-  (`GET /v3/membership/integrations/{id}`, for the environment asked for). It
-  is on the project host and names the environment:
-  `https://pr-<32 hex>.api.<domain>/v3/membership/auth/social/<provider>/callback/<projectId>/<ENV>`.
-  Register one URI per environment that signs users in (users land in that
-  environment). An environment without its own copy of the integration uses
-  the PROD copy, so the PROD OAuth client must list that environment's URI
-  too. For Apple, also add the project host under the Services ID's "Domains
-  and Subdomains". This is not your `returnUrl`, which is where your app gets
-  the code.
+### Notes
+
+- **The host.** The start runs on the project's own API host, the host the
+  SDK's calls use (`https://pr-<32 hex>.api.<domain>`), and `socialSignInUrl`
+  / `beginNativeSocialSignIn` build the link there.
+  `auth.socialSignIn[].startUrl` is the same absolute start. The shared host
+  (`https://api.norbix.ai`) does not redirect it: it is one region and refuses
+  a project processed in another region with `400 CM-ERRORS-PROJECTS-040`
+  before the start runs. Before this fix the SDK built the link on the shared
+  host, so a project outside that region could not sign in with a provider.
+- `socialSignInUrl(_:mode:returnUrl:codeChallenge:env:)` puts the project id
+  and a non-PROD env in the query, because a navigation sends no headers. The
+  start and the provider callback have no call method.
+- The redirect URI to register (`callbackUrl`) is not your `returnUrl` or your
+  app's Callback URL, which is where your app gets the code.
 - `exchangeSocialSignInCode` sends no credentials, even when the client has a
   key or a JWT: the gateway refuses an old token on any route, and the
   exchange is how a user signs in again.
-- `linkIdentity` now takes `userId` and `code` (the link code); `provider` /
-  `providerToken` are gone.
-- PKCE (S256) is optional but strongly recommended: `PkcePair.create()`
-  gives `codeVerifier` and `codeChallenge` (32 random bytes, base64url;
-  CryptoKit SHA-256). A code started with a challenge needs its verifier; a
-  verifier for a code started without one is refused too.
-- Refusals: `CM-ERRORS-MEMBERSHIP-051` (code used, expired or unknown), `-055`
-  (409, the provider account belongs to another user), `-056` (403, not
-  yourself), `-058` (PKCE: `context.Reason` `verifier_missing`,
-  `verifier_wrong` or `challenge_missing`; the code is used up — start
-  again), `-059` (the challenge is not a 43-character S256). A refused
-  `returnUrl` sends the browser to the mode's failure page with
-  `error=return_url_not_allowed`.
+- `linkIdentity` takes `userId` and `code` (the link code).
+- PKCE (S256): `PkcePair.create()` gives `codeVerifier` and `codeChallenge`
+  (32 random bytes, base64url; CryptoKit SHA-256). A code started with a
+  challenge needs its verifier; a verifier for a code started without one is
+  refused too.
+
+### Errors
+
+On the app page or scheme URL (`error=…`, `.failed(error:)`): `access_denied`
+(or another provider error), `email_in_use`, `invite_only`, `user_blocked`,
+`state_mismatch` (the callback came back in another browser, or the cookie
+was lost), `return_url_not_allowed`, `provider_not_available`,
+`integration_not_configured`, `provider_error`, `account_not_ready`,
+`no_users_database`, `sign_in_refused`, `no_code`.
+
+As JSON at the start (the auth session shows it as a page): `CM-ERRORS-MEMBERSHIP-050`
+(mode not found), `-052` (`returnUrl` refused and the mode has no failure
+page), a PKCE challenge that is not valid (400).
+
+From the exchange and link calls (`NorbixError`): `CM-ERRORS-MEMBERSHIP-051`
+(code used, expired or unknown), `-055` (409, the provider account belongs to
+another user), `-056` (403, not yourself), `-058` (PKCE: `context.Reason`
+`verifier_missing`, `verifier_wrong` or `challenge_missing`; the code is used
+up — start again), `-059` (the challenge is not a 43-character S256).
 
 ## E-mail verification for password sign-up
 

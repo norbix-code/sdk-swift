@@ -19,6 +19,13 @@ public final class PublicProjectsModule: Sendable {
     /// The project's public, non-sensitive config for the admin portal:
     /// display name, brand, social providers, passkey, and — only when the
     /// project opts in — sign-in methods and password policy.
+    ///
+    /// Each `auth.socialSignIn[]` entry (`PublicSocialSignInDto`) has
+    /// `provider`, `displayName`, `startPath` (relative), `startUrl` (the
+    /// absolute start on the project's own host — what `socialSignInUrl`
+    /// builds; `nil` when the install has no public address) and
+    /// `callbackUrl` (the redirect URI to register at the provider, for this
+    /// environment). The answer is untyped: read them as dictionary keys.
     public func getPublicProjectConfig(projectId: String, timeout: TimeInterval? = nil) async throws -> Any? {
         try await transport.send(
             path: "/{version}/public/projects/{ProjectId}/config",

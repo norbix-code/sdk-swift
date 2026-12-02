@@ -240,8 +240,8 @@ region code as a subdomain:
 - API: calls of a Norbix project go to the project's own host, which has
   **no region label** (see [Project host](#project-host)) — the project's
   DNS record already points at its region. Only a project id that is not a
-  Norbix id (a test id like `p1`) and the social sign-in link use
-  `https://nb-eu-germany.api.norbix.ai`.
+  Norbix id (a test id like `p1`) uses `https://nb-eu-germany.api.norbix.ai`.
+  The social sign-in link is on the project's own host too.
 
 `setRegion(nil)` restores the default URL. A custom `baseUrl` (custom domain
 / local development) never gets a region label: the `nb-region` header is
@@ -317,9 +317,10 @@ NorbixDefaults.projectHostLabelPlaceholder // "{projectHostLabel}"
 
 What changes:
 
-- Data, files, membership, login (`/auth`), payments, code, logs and AI calls
-  — and the social sign-in link — use the project host. With a region set the host is the same — no region
-  label — and the `nb-region` header is still sent.
+- Data, files, membership, login (`/auth`), payments, code, logs and AI
+  calls, and the social sign-in link, use the project host. With a region
+  set the host is the same — no region label — and the `nb-region` header is
+  still sent.
 - `setScope(projectId:)` moves the calls to the new project's host; host and
   `norbix-project-id` header always name the same project.
 
@@ -331,8 +332,8 @@ What does not change:
 - A project id that is not a Norbix id (for example `p1`) keeps the shared
   host (a template loses its label: `https://api.example.com`).
 
-The link from `membership.socialSignInUrl` is
-on the project's own host too, like the calls. It must be: the provider's
+The link from `membership.socialSignInUrl` (and `beginNativeSocialSignIn`)
+is on the project's own host too, like the calls. It must be: the provider's
 callback and the start's cookie belong to that host, and the shared host
 (`https://api.norbix.ai`) is one region — it refuses a project processed in
 another region with `400 CM-ERRORS-PROJECTS-040` before the start runs (see
@@ -841,11 +842,27 @@ and `hub.ai` (`getEmbeddingIntegrations`,
 
 ## Social sign-in and link identity
 
-Google, Apple, Microsoft, GitHub, Facebook, X and Okta for project users:
-`client.membership.socialSignInUrl` (the start URL, opened with
-`ASWebAuthenticationSession`), `exchangeSocialSignInCode`, `startLinkIdentity`
-and `linkIdentity`. See
-[docs/api/membership.md](docs/api/membership.md#social-sign-in-and-link-identity).
+Google, Apple, Microsoft, GitHub, Facebook, X and Okta for project users.
+The start link is on the project's own API host.
+
+- **iOS, macOS, visionOS:** `client.membership.signInWithSocialProvider(_:mode:callbackURLScheme:presentationContextProvider:)`
+  runs the whole flow in `ASWebAuthenticationSession` (`callbackURLScheme` =
+  your app's scheme, a `presentationContextProvider` set). It uses the
+  platform-free pair `beginNativeSocialSignIn(_:mode:env:)` → `url` +
+  `codeVerifier`, and `completeNativeSocialSignIn(callbackUrl:codeVerifier:env:)`
+  → `.signedIn` / `.linkCode` / `.failed(error:)`. Use an integration
+  **mode** (for example `ios`) whose Callback URL is your app's scheme URL —
+  not `returnUrl`, which refuses an app scheme. PKCE is built in.
+- **Web:** `socialSignInUrl` (or the public config's `startUrl`) with
+  `returnUrl`, then `exchangeSocialSignInCode` on the return page.
+- **Link:** `startLinkIdentity` and `linkIdentity`.
+- Register the redirect URI `callbackUrl` (one per environment; Apple also
+  needs the project host under "Domains and Subdomains").
+- Native "Sign in with Apple" / Google id-token sign-in is not supported (the
+  gateway has no id-token exchange).
+- The native flow has not been run on a device or simulator yet.
+
+See [docs/api/membership.md](docs/api/membership.md#social-sign-in-and-link-identity).
 
 ## Project settings, public config, MCP endpoint and AI service users
 
