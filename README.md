@@ -318,7 +318,7 @@ NorbixDefaults.projectHostLabelPlaceholder // "{projectHostLabel}"
 What changes:
 
 - Data, files, membership, login (`/auth`), payments, code, logs and AI calls
-  use the project host. With a region set the host is the same — no region
+  — and the social sign-in link — use the project host. With a region set the host is the same — no region
   label — and the `nb-region` header is still sent.
 - `setScope(projectId:)` moves the calls to the new project's host; host and
   `norbix-project-id` header always name the same project.
@@ -330,11 +330,13 @@ What does not change:
   `https://<region>.hub.norbix.ai`, or your own Hub URL).
 - A project id that is not a Norbix id (for example `p1`) keeps the shared
   host (a template loses its label: `https://api.example.com`).
-- The link from `membership.socialSignInUrl` stays on the shared host
-  (`https://api.norbix.ai`, the regional one, or the template without the
-  label). The gateway sends that start once (302) to the project's own host,
-  where the provider's callback comes back (see
-  [docs/api/membership.md](docs/api/membership.md#social-sign-in-and-link-identity)).
+
+The link from `membership.socialSignInUrl` is
+on the project's own host too, like the calls. It must be: the provider's
+callback and the start's cookie belong to that host, and the shared host
+(`https://api.norbix.ai`) is one region — it refuses a project processed in
+another region with `400 CM-ERRORS-PROJECTS-040` before the start runs (see
+[docs/api/membership.md](docs/api/membership.md#social-sign-in-and-link-identity)).
 
 If your network restricts outgoing traffic, allow `*.api.norbix.ai` (not only
 `api.norbix.ai`).

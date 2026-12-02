@@ -65,8 +65,9 @@ public final class Transport: @unchecked Sendable {
     /// True for an API client: every call goes to the host
     /// `NorbixDefaults.projectApiBaseUrl` picks from `config.baseUrl` and the
     /// project id of that call (the project's own host wherever the address
-    /// serves one, otherwise the address as given). Browser links use its
-    /// `shared` address. False for the Hub, whose address is used as given.
+    /// serves one, otherwise the address as given). Browser links (the social
+    /// sign-in start) use the same host. False for the Hub, whose address is
+    /// used as given.
     private let usesProjectHost: Bool
 
     /// Thread-safe snapshot/replacement of the active config.
@@ -586,17 +587,23 @@ public final class Transport: @unchecked Sendable {
     }
 
     /// The full URL of a `GET` route that a browser navigates to (a link or a
-    /// redirect, not a call). It stays on the shared (or regional) address,
-    /// never the project's own host: the gateway's callback returns to the
-    /// shared address and its cookie belongs to that host alone.
+    /// redirect, not a call). It is on the same host as the API calls: the
+    /// project's own host (`https://pr-<hex>.api.<domain>`) wherever the
+    /// address serves one, otherwise the address as given. The social sign-in
+    /// start must run there: the provider's callback and the start's cookie
+    /// belong to that host, and the shared host (`api.norbix.ai`, one region)
+    /// refuses a project processed in another region with
+    /// `CM-ERRORS-PROJECTS-040` before the start runs.
     /// A navigation carries no headers, so the project
     /// id and a non-PROD env go into the query (`?projectId=…&env=…`), followed
-    /// by `query` in order; `nil` values are left out. Path values and query
-    /// values are percent-encoded (RFC 3986 unreserved characters stay).
+    /// by `query` in order; `nil` values are left out. `env` overrides the
+    /// client's env for this link. Path values and query values are
+    /// percent-encoded (RFC 3986 unreserved characters stay).
     public func navigationUrl(
         path: String,
         pathParams: [String: String] = [:],
-        query: [(String, String?)] = []
+        query: [(String, String?)] = [],
+        env: String? = nil
     ) -> String {
         let snapshot = config
         var normalizedPath = path.replacingOccurrences(of: "{version}", with: snapshot.version)
@@ -604,11 +611,12 @@ public final class Transport: @unchecked Sendable {
             normalizedPath = normalizedPath.replacingOccurrences(of: "{\(key)}", with: Self.percentEncode(value))
         }
         let base = usesProjectHost
-            ? NorbixDefaults.projectApiBaseUrl(snapshot.baseUrl, projectId: snapshot.projectId).shared
+            ? NorbixDefaults.projectApiBaseUrl(snapshot.baseUrl, projectId: snapshot.projectId).project
             : snapshot.baseUrl
         let root = base.hasSuffix("/") ? String(base.dropLast()) : base
         var items: [(String, String?)] = [("projectId", snapshot.projectId.isEmpty ? nil : snapshot.projectId)]
-        if !snapshot.env.isEmpty && snapshot.env != "PROD" { items.append(("env", snapshot.env)) }
+        let resolvedEnv = env ?? snapshot.env
+        if !resolvedEnv.isEmpty && resolvedEnv != "PROD" { items.append(("env", resolvedEnv)) }
         items.append(contentsOf: query)
         let encoded = items
             .compactMap { key, value in value.map { "\(Self.percentEncode(key))=\(Self.percentEncode($0))" } }

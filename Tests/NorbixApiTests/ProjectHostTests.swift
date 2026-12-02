@@ -86,12 +86,15 @@ final class ProjectHostTests: XCTestCase {
         XCTAssertEqual(header(mock, "norbix-project-id"), virginia)
     }
 
-    func testTheSocialSignInLinkStaysOnTheSharedHost() throws {
+    /// The start runs on the project's own host, like the calls: the shared
+    /// host is one region and refuses a project of another region
+    /// (CM-ERRORS-PROJECTS-040) before the start runs (sup_5mQE).
+    func testTheSocialSignInLinkUsesTheProjectHost() throws {
         let client = try NorbixApiClient(projectId: virginia, apiKey: "k", executor: MockHTTPExecutor())
 
         let url = try XCTUnwrap(URL(string: client.membership.socialSignInUrl("google")))
 
-        XCTAssertEqual(url.host, "api.norbix.ai")
+        XCTAssertEqual(url.host, virginiaHost)
         XCTAssertEqual(url.path, "/v3/membership/auth/social/google")
         XCTAssertEqual(url.query, "projectId=\(virginia)")
     }
@@ -141,14 +144,14 @@ final class ProjectHostTests: XCTestCase {
         XCTAssertEqual(mock.lastRequest?.url?.host, "api.norbix.ai")
     }
 
-    func testTheSocialSignInLinkUsesTheRegionalSharedHost() throws {
+    func testTheSocialSignInLinkUsesTheProjectHostWithARegion() throws {
         let client = try NorbixApiClient(
             projectId: germany, apiKey: "k", region: "nb-eu-germany", executor: MockHTTPExecutor()
         )
 
         let url = try XCTUnwrap(URL(string: client.membership.socialSignInUrl("google")))
 
-        XCTAssertEqual(url.host, "nb-eu-germany.api.norbix.ai")
+        XCTAssertEqual(url.host, germanyHost)
         XCTAssertEqual(url.path, "/v3/membership/auth/social/google")
     }
 
@@ -253,7 +256,7 @@ final class ProjectHostTests: XCTestCase {
         XCTAssertEqual(header(mock, "norbix-project-id"), germany)
 
         let link = try XCTUnwrap(URL(string: client.membership.socialSignInUrl("google")))
-        XCTAssertEqual(link.host, "nb-eu-germany.api.norbix.ai")
+        XCTAssertEqual(link.host, germanyHost)
         XCTAssertEqual(link.path, "/v3/membership/auth/social/google")
     }
 
@@ -279,7 +282,7 @@ final class ProjectHostTests: XCTestCase {
         XCTAssertEqual(header(mock, "norbix-project-id"), germany)
 
         let link = try XCTUnwrap(URL(string: client.membership.socialSignInUrl("google")))
-        XCTAssertEqual(link.host, "api.customer.com")
+        XCTAssertEqual(link.host, "pr-184336d00e2141c3be5138e8dcf52e81.api.customer.com")
         XCTAssertEqual(link.path, "/v3/membership/auth/social/google")
         XCTAssertEqual(link.query, "projectId=\(germany)")
     }
@@ -329,6 +332,6 @@ final class ProjectHostTests: XCTestCase {
         XCTAssertEqual(header(mock, "norbix-project-id"), germany)
 
         let link = try XCTUnwrap(URL(string: client.membership.socialSignInUrl("google")))
-        XCTAssertEqual(link.host, "api.customer.com")
+        XCTAssertEqual(link.host, "pr-184336d00e2141c3be5138e8dcf52e81.api.customer.com")
     }
 }

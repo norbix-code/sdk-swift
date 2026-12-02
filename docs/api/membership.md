@@ -62,10 +62,14 @@ _ = try await client.membership.linkIdentity(["userId": "usr_…", "code": linkC
 - `socialSignInUrl(_:mode:returnUrl:)` puts the project id and a non-PROD env
   in the query, because a navigation sends no headers. The start and the
   provider callback have no call method.
-- The start runs on the project's own API host. `auth.socialSignIn[].startUrl`
-  is the absolute start on that host. `socialSignInUrl` still builds the link
-  on the shared API host: the gateway sends that start once (302) to the same
-  start on the project host, so it keeps working.
+- The start runs on the project's own API host, the host the SDK's calls
+  use (`https://pr-<32 hex>.api.<domain>`), and `socialSignInUrl` builds the
+  link there. `auth.socialSignIn[].startUrl` is the same absolute start. The
+  shared host (`https://api.norbix.ai`) does not redirect it: it is one region
+  and refuses a project processed in another region with
+  `400 CM-ERRORS-PROJECTS-040` before the start runs. Before this fix the SDK
+  built the link on the shared host, so a project outside that region could
+  not sign in with a provider.
 - The redirect URI to register at the provider (Google, Apple, …) is
   `auth.socialSignIn[].callbackUrl`, or the integration's `callbackUrl`
   (`GET /v3/membership/integrations/{id}`, for the environment asked for). It
