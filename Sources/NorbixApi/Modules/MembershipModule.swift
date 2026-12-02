@@ -222,8 +222,9 @@ public final class MembershipModule: Sendable {
 
     /// `POST /{version}/membership/auth/{UserId}/link-identity/start` — starts
     /// linking a social provider to the signed-in user (yourself only).
-    /// Request: `userId`, `provider`, optional `mode` and `returnUrl`. Answers
-    /// `authorizeUrl`; send the browser there.
+    /// Request: `userId`, `provider`, optional `returnUrl` (same rules as
+    /// `socialSignInUrl`) and `codeChallenge`. Answers `authorizeUrl`; send
+    /// the browser there.
     public func startLinkIdentity(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
         try await transport.send(
             path: "/{version}/membership/auth/{UserId}/link-identity/start",
@@ -267,33 +268,36 @@ public final class MembershipModule: Sendable {
     }
 
     /// The URL that starts a project social sign-in:
-    /// `GET {api}/{version}/membership/auth/social/{provider}?projectId=…[&env=…][&mode=…][&returnUrl=…][&codeChallenge=…]`.
+    /// `GET {api}/{version}/membership/auth/social/{provider}?projectId=…[&env=…][&returnUrl=…][&codeChallenge=…]`.
     ///
-    /// Not a call: open it with `ASWebAuthenticationSession` (the system
-    /// browser, not a `WKWebView`) and the gateway redirects to the provider.
-    /// A navigation carries no headers, so the project id and a non-PROD env
+    /// Not a call: open it in the system browser (`ASWebAuthenticationSession`,
+    /// never a `WKWebView`) and the gateway redirects to the provider. A
+    /// navigation carries no headers, so the project id and a non-PROD env
     /// travel in the query. `provider`: google, apple, microsoft, github,
-    /// facebook, x or okta. `mode`: the integration's OAuth mode (default: the
-    /// only one, else the first by name). `returnUrl`: the page to come back to
-    /// — absolute https (http only on localhost), origin in the project's
-    /// allowed origins. It gets `?code=…&provider=…` (or `?error=…`); trade the
-    /// code with `exchangeSocialSignInCode` within 2 minutes. `codeChallenge`:
-    /// PKCE S256 from `PkcePair.create()`; the exchange then needs
-    /// `"codeVerifier"`. `env`: this link's environment (default: the
-    /// client's); the exchange must use the same one.
+    /// facebook, x or okta.
+    ///
+    /// `returnUrl`: where the user lands — an https page on one of the
+    /// project's allowed origins (http only on localhost), or exactly one of
+    /// the project's app return addresses (Membership → app return
+    /// addresses, for example `com.example.app://auth/callback`). Not sent:
+    /// the environment's Admin Portal `/oauth/callback`; no portal either →
+    /// `CM-ERRORS-MEMBERSHIP-052`. The page gets `?code=…&provider=…` (or
+    /// `?error=…`); trade the code with `exchangeSocialSignInCode` within 2
+    /// minutes. `codeChallenge`: PKCE S256 from `PkcePair.create()`; the
+    /// exchange then needs `"codeVerifier"`. `env`: this link's environment
+    /// (default: the client's); the exchange must use the same one.
     ///
     /// The link is on the project's own host, like the calls (the shared host
     /// refuses a project of another region with `CM-ERRORS-PROJECTS-040`).
-    /// A native app does not use `returnUrl` (an app scheme is refused): use
-    /// `beginNativeSocialSignIn` with the app's `mode`.
+    /// A native app uses `beginNativeSocialSignIn` (PKCE built in), or signs
+    /// in natively with `signInWithIdToken` / `signInWithApple`.
     public func socialSignInUrl(
-        _ provider: String, mode: String? = nil, returnUrl: String? = nil, codeChallenge: String? = nil,
-        env: String? = nil
+        _ provider: String, returnUrl: String? = nil, codeChallenge: String? = nil, env: String? = nil
     ) -> String {
         transport.navigationUrl(
             path: "/{version}/membership/auth/social/{provider}",
             pathParams: ["provider": provider],
-            query: [("mode", mode), ("returnUrl", returnUrl), ("codeChallenge", codeChallenge)],
+            query: [("returnUrl", returnUrl), ("codeChallenge", codeChallenge)],
             env: env
         )
     }

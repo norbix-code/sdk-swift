@@ -1,5 +1,8 @@
 import Foundation
 import NorbixCore
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
 
 // MARK: - Social sign-in for native apps (iOS, macOS, …): the begin / complete pair
 
@@ -8,27 +11,31 @@ import NorbixCore
 /// and the PKCE verifier to keep in memory until `completeNativeSocialSignIn`.
 public struct NativeSocialSignInStart: Sendable, Equatable {
     /// The start on the project's own API host:
-    /// `…/v3/membership/auth/social/{provider}?projectId=…[&env=…]&mode=…&codeChallenge=…`.
+    /// `…/v3/membership/auth/social/{provider}?projectId=…[&env=…]&returnUrl=…&codeChallenge=…`.
     public let url: URL
     /// The PKCE (S256) verifier. Keep it in memory, never in a URL or on disk.
     public let codeVerifier: String
     /// The provider the start was built for (google, apple, microsoft, github,
     /// facebook, x or okta).
     public let provider: String
+    /// The app link given to `beginNativeSocialSignIn`: the gateway sends the
+    /// user back here.
+    public let returnUrl: String
     /// The environment given to `beginNativeSocialSignIn` (`nil`: the client's).
     public let env: String?
 
-    public init(url: URL, codeVerifier: String, provider: String, env: String? = nil) {
+    public init(url: URL, codeVerifier: String, provider: String, returnUrl: String, env: String? = nil) {
         self.url = url
         self.codeVerifier = codeVerifier
         self.provider = provider
+        self.returnUrl = returnUrl
         self.env = env
     }
 }
 
-/// The values the gateway puts on the app's callback URL (the mode's Callback
-/// URL): `?code=…&provider=…` after a sign-in, `&intent=link` after a link
-/// start, or `?error=…`.
+/// The values the gateway puts on the app's `returnUrl` when it sends the
+/// user back: `?code=…&provider=…` after a sign-in, `&intent=link` after a
+/// link start, or `?error=…`.
 public struct SocialSignInReturn: Sendable, Equatable {
     public let code: String?
     public let provider: String?
@@ -82,7 +89,8 @@ public enum SocialSignInResult: Sendable, Equatable {
 /// The exchange answer (`SocialSignInTokenResponse`): `expiresAt`, not the
 /// `expiration` of the password sign-in, so it is read here and mapped to
 /// `AuthResponse`. A date that does not parse is left out, never a failure.
-private struct SocialSignInTokenAnswer: Decodable {
+/// The code exchange and the ID-token sign-in answer the same shape.
+struct SocialSignInTokenAnswer: Decodable {
     let bearerToken: String
     let userId: String?
     let displayName: String?
@@ -103,35 +111,37 @@ private struct SocialSignInTokenAnswer: Decodable {
 }
 
 public extension MembershipModule {
-    /// Begins a social sign-in for a native app (no platform dependency).
+    /// Begins a social sign-in for a native app in the browser (no platform
+    /// dependency).
     ///
     /// Makes a PKCE pair and builds the start URL on the project's own API host
-    /// with `mode` and `codeChallenge`. Open `url` in the system browser auth
-    /// session (`ASWebAuthenticationSession` with `callbackURLScheme` = your
-    /// app's scheme; see `signInWithSocialProvider` on iOS / macOS), keep
-    /// `codeVerifier` in memory, then call `completeNativeSocialSignIn` with
-    /// the callback URL.
+    /// with `returnUrl` and `codeChallenge`. Open `url` in the system browser
+    /// auth session (`ASWebAuthenticationSession`; see
+    /// `signInWithSocialProvider` on iOS / macOS), keep `codeVerifier` in
+    /// memory, then call `completeNativeSocialSignIn` with the callback URL.
     ///
     /// - Parameters:
     ///   - provider: google, apple, microsoft, github, facebook, x or okta.
-    ///   - mode: the integration's OAuth mode whose Callback URL is your app's
-    ///     scheme URL (`com.example.app://auth/callback`) or a universal link,
-    ///     for example `ios`. A native app cannot use `returnUrl`: it must be
-    ///     https on an allowed origin, so an app scheme is refused.
+    ///   - returnUrl: your app link, for example
+    ///     `com.example.app://auth/callback` or a universal link. The project
+    ///     must list it in Membership → app return addresses (exact match),
+    ///     or the gateway refuses it.
     ///   - env: the environment to sign in to (default: the client's). Pass the
     ///     same value to `completeNativeSocialSignIn`.
     /// - Throws: `NorbixError` (`NORBIX_SOCIAL_START_URL`) when the client's
     ///   address does not make a valid URL.
-    func beginNativeSocialSignIn(_ provider: String, mode: String, env: String? = nil) throws -> NativeSocialSignInStart {
+    func beginNativeSocialSignIn(_ provider: String, returnUrl: String, env: String? = nil) throws -> NativeSocialSignInStart {
         let pkce = PkcePair.create()
-        let link = socialSignInUrl(provider, mode: mode, codeChallenge: pkce.codeChallenge, env: env)
+        let link = socialSignInUrl(provider, returnUrl: returnUrl, codeChallenge: pkce.codeChallenge, env: env)
         guard let url = URL(string: link) else {
             throw NorbixError(
                 message: "The social sign-in start is not a valid URL: \(link)",
                 code: "NORBIX_SOCIAL_START_URL"
             )
         }
-        return NativeSocialSignInStart(url: url, codeVerifier: pkce.codeVerifier, provider: provider, env: env)
+        return NativeSocialSignInStart(
+            url: url, codeVerifier: pkce.codeVerifier, provider: provider, returnUrl: returnUrl, env: env
+        )
     }
 
     /// Completes a native social sign-in from the callback URL the auth
@@ -168,22 +178,12 @@ public extension MembershipModule {
         if back.isLink {
             return .linkCode(provider: provider, code: code)
         }
-        let answer: SocialSignInTokenAnswer = try await transport.send(
+        let auth = try await sendSocialSignIn(
             path: "/{version}/membership/auth/social/{Provider}/exchange",
-            method: "POST",
             request: ["provider": provider, "code": code, "codeVerifier": codeVerifier],
-            scope: .unauthenticated,
-            env: env,
-            as: SocialSignInTokenAnswer.self
+            env: env
         )
-        transport.config.auth = .bearerToken(answer.bearerToken)
-        return .signedIn(provider: provider, auth: AuthResponse(
-            bearerToken: answer.bearerToken,
-            userId: answer.userId,
-            displayName: answer.displayName,
-            expiration: answer.expiresAt,
-            credentialVersion: answer.credentialVersion
-        ))
+        return .signedIn(provider: provider, auth: auth)
     }
 
     /// `completeNativeSocialSignIn` with the verifier and env of `start`.
@@ -191,5 +191,146 @@ public extension MembershipModule {
         callbackUrl: URL, start: NativeSocialSignInStart
     ) async throws -> SocialSignInResult {
         try await completeNativeSocialSignIn(callbackUrl: callbackUrl, codeVerifier: start.codeVerifier, env: start.env)
+    }
+
+    /// Signs a user in with the provider's ID token that your app got from the
+    /// provider's own sign-in on the phone (no browser).
+    ///
+    /// `POST /{version}/membership/auth/social/{provider}/id-token`, no
+    /// credentials, `norbix-env` = `env`. The gateway checks the token's
+    /// signature, issuer, expiry, audience (your app) and nonce, uses it
+    /// once, and answers like the code exchange. The client then uses the new
+    /// token, as after `login`.
+    ///
+    /// - Sign in with Apple: use `signInWithApple`, it calls this for you.
+    /// - Google Sign-In for iOS: `idToken` = `result.user.idToken?.tokenString`.
+    /// - Facebook Limited Login (iOS): `idToken` =
+    ///   `AuthenticationToken.current?.tokenString`, `rawNonce` = the nonce you
+    ///   gave the login configuration.
+    ///
+    /// - Parameters:
+    ///   - provider: google, apple, microsoft, okta or facebook (GitHub and X
+    ///     have no ID token → `CM-ERRORS-MEMBERSHIP-063`).
+    ///   - idToken: the provider's ID token (a JWT).
+    ///   - accessToken: Facebook on Android only, instead of `idToken`.
+    ///   - rawNonce: the random string you made before asking the provider
+    ///     (`NorbixNonce.make().raw`). Needed when the token carries a nonce.
+    ///   - givenName / familyName: Apple only — the name Apple gives your app
+    ///     on the first sign-in (never in the token).
+    ///   - env: the environment to sign in to (default: the client's).
+    /// - Throws: `NorbixError`: `CM-ERRORS-MEMBERSHIP-063` (token refused,
+    ///   `meta.Reason`), `-049` (provider not offered), `-054` (sign-in
+    ///   refused: `email_in_use`, `invite_only`, …).
+    @discardableResult
+    func signInWithIdToken(
+        provider: String,
+        idToken: String? = nil,
+        accessToken: String? = nil,
+        rawNonce: String? = nil,
+        givenName: String? = nil,
+        familyName: String? = nil,
+        env: String? = nil
+    ) async throws -> AuthResponse {
+        try await sendSocialSignIn(
+            path: "/{version}/membership/auth/social/{Provider}/id-token",
+            request: SocialIdTokenRequest.body(
+                provider: provider, idToken: idToken, accessToken: accessToken, rawNonce: rawNonce,
+                givenName: givenName, familyName: familyName
+            ),
+            env: env
+        )
+    }
+
+    /// Sends a social sign-in call (exchange or ID token) with no
+    /// credentials, maps the answer to `AuthResponse` and signs the client in.
+    private func sendSocialSignIn(path: String, request: [String: Any], env: String?) async throws -> AuthResponse {
+        let answer: SocialSignInTokenAnswer = try await transport.send(
+            path: path,
+            method: "POST",
+            request: request,
+            scope: .unauthenticated,
+            env: env,
+            as: SocialSignInTokenAnswer.self
+        )
+        transport.config.auth = .bearerToken(answer.bearerToken)
+        return AuthResponse(
+            bearerToken: answer.bearerToken,
+            userId: answer.userId,
+            displayName: answer.displayName,
+            expiration: answer.expiresAt,
+            credentialVersion: answer.credentialVersion
+        )
+    }
+}
+
+/// Builds the request of `signInWithIdToken`. Empty values are left out, so
+/// the gateway never sees `""` for a field the app did not have.
+enum SocialIdTokenRequest {
+    static func body(
+        provider: String,
+        idToken: String?,
+        accessToken: String?,
+        rawNonce: String?,
+        givenName: String?,
+        familyName: String?
+    ) -> [String: Any] {
+        var body: [String: Any] = ["provider": provider]
+        func put(_ key: String, _ value: String?) {
+            if let value, !value.isEmpty { body[key] = value }
+        }
+        put("idToken", idToken)
+        put("accessToken", accessToken)
+        put("rawNonce", rawNonce)
+        put("givenName", givenName)
+        put("familyName", familyName)
+        return body
+    }
+}
+
+/// A one-time nonce for a native sign-in: `raw` goes to Norbix
+/// (`signInWithIdToken(rawNonce:)`), `sha256Hex` goes to the provider when it
+/// wants the hash (Apple: `request.nonce`). Google Sign-In and Facebook Limited
+/// Login take `raw` as is — check your provider SDK.
+public enum NorbixNonce {
+    /// A fresh nonce: 32 random bytes from the system's secure source,
+    /// base64url without padding (43 characters), and its SHA-256 hex.
+    public static func make() -> (raw: String, sha256Hex: String) {
+        var generator = SystemRandomNumberGenerator()
+        let bytes = (0..<32).map { _ in UInt8.random(in: .min ... .max, using: &generator) }
+        let raw = Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        return (raw, sha256Hex(of: raw))
+    }
+
+    /// Lower-case hex SHA-256 of the UTF-8 bytes — what Norbix compares with
+    /// the token's `nonce`.
+    public static func sha256Hex(of value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// The `callbackURLScheme` for `ASWebAuthenticationSession`, read from the
+/// app's `returnUrl` (`com.example.app://auth/callback` → `com.example.app`).
+/// An http(s) universal link cannot be a callback scheme: use
+/// `beginNativeSocialSignIn` / `completeNativeSocialSignIn` and hand the
+/// universal link to `completeNativeSocialSignIn` yourself.
+enum SocialCallbackScheme {
+    static func of(returnUrl: String) throws -> String {
+        guard let scheme = URL(string: returnUrl)?.scheme, !scheme.isEmpty else {
+            throw NorbixError(
+                message: "The returnUrl has no scheme: \(returnUrl). Use your app link, for example com.example.app://auth/callback.",
+                code: "NORBIX_SOCIAL_RETURN_URL"
+            )
+        }
+        let lower = scheme.lowercased()
+        guard lower != "http", lower != "https" else {
+            throw NorbixError(
+                message: "A universal link (\(returnUrl)) cannot end a web authentication session. Use an app scheme, or beginNativeSocialSignIn / completeNativeSocialSignIn with the universal link.",
+                code: "NORBIX_SOCIAL_RETURN_URL"
+            )
+        }
+        return scheme
     }
 }
