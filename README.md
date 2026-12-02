@@ -332,7 +332,9 @@ What does not change:
   host (a template loses its label: `https://api.example.com`).
 - The link from `membership.socialSignInUrl` stays on the shared host
   (`https://api.norbix.ai`, the regional one, or the template without the
-  label), because the sign-in callback returns there.
+  label). The gateway sends that start once (302) to the project's own host,
+  where the provider's callback comes back (see
+  [docs/api/membership.md](docs/api/membership.md#social-sign-in-and-link-identity)).
 
 If your network restricts outgoing traffic, allow `*.api.norbix.ai` (not only
 `api.norbix.ai`).
