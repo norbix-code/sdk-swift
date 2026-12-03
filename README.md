@@ -561,6 +561,7 @@ _ = try await hub.notifications.createSmsCampaign([
 // Your own team-member record (not the organisation profile) and your own phone.
 let me = try await hub.account.getMyAccountUserProfile()            // GET /{version}/account/me
 _ = try await hub.account.updateMyAccountUserPhone(["phone": "+37060000000"]) // PUT /{version}/account/me/phone; "" clears it
+_ = try await hub.account.updateMyEmailPreferences(["newsAndOffers": false]) // PUT /{version}/account/me/email-preferences; a field left out keeps its value
 ```
 
 The one-message calls `getSmsCampaignMessage` and `getEmailCampaignMessage`
