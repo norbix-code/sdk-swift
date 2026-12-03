@@ -6,10 +6,13 @@
 | `updateAccountProfile` | `PUT` | `/{version}/account/profile` | `project` |
 | `getMyAccountUserProfile` | `GET` | `/{version}/account/me` | `project` |
 | `updateMyAccountUserPhone` | `PUT` | `/{version}/account/me/phone` | `project` |
+| `getMyEmailPreferences` | `GET` | `/{version}/account/me/email-preferences` | `project` |
+| `updateMyEmailPreferences` | `PUT` | `/{version}/account/me/email-preferences` | `project` |
 | `resendAccountVerificationToken` | `GET` | `/{version}/account/verify/resend` | `project` |
 | `getAccountStatus` | `GET` | `/{version}/account/status` | `project` |
 | `createStripeCheckoutSession` | `POST` | `/{version}/account/stripe/create-checkout-session` | `project` |
 | `getStripeBillingPortalUrl` | `POST` | `/{version}/account/stripe/get-portal-url` | `project` |
+| `getAccountCurrentMonthCosts` | `GET` | `/{version}/account/costs/current-month` | `project` |
 | `getManagedServiceBundles` | `GET` | `/{version}/account/stripe/bundles` | `project` |
 | `changeManagedServiceBundle` | `POST` | `/{version}/account/stripe/change-bundle` | `project` |
 | `checkBundleDiscount` | `POST` | `/{version}/account/stripe/discount/check` | `project` |
@@ -115,6 +118,32 @@ _ = try await hub.account.upgradeFlexCluster(["flexClusterId": "fxc_1", "tierCod
 To put a new managed database on a cluster the account already has, send
 `flexClusterId` in the `MongoDbAtlasFlexManaged` database integration request;
 to name a new cluster, send `clusterDisplayName`.
+
+## Current month costs
+
+`getAccountCurrentMonthCosts()` (`GET /{version}/account/costs/current-month`)
+answers `item` with `period`, `plan` (`bundle`, `billingPeriod`, `isTrial`,
+`renewsOn`, `enabledProjects`, `projectCap`, `includedRegions`, `regions`),
+`extraUsage` (left out when there is none), `clusters` (each database cluster
+with its `databases`), `addOns` and `otherRegions` (each other region with its
+`projectCount` and `clusters`).
+
+```swift
+let costs = try await hub.account.getAccountCurrentMonthCosts()
+```
+
+## Your own email choices
+
+`getMyEmailPreferences()` and `updateMyEmailPreferences`
+(`GET` / `PUT /{version}/account/me/email-preferences`) read and save the
+signed-in team member's own choices. Both answer `item` with
+`gettingStartedTips`, `newsAndOffers` and `alwaysSent` (the emails that are
+always sent). On the update, a field left out keeps its value.
+
+```swift
+let prefs = try await hub.account.getMyEmailPreferences()
+_ = try await hub.account.updateMyEmailPreferences(["newsAndOffers": false]) // gettingStartedTips keeps its value
+```
 
 ## Bundle discount codes
 

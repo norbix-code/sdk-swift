@@ -59,6 +59,35 @@ public final class AccountModule: Sendable {
         )
     }
 
+    /// The signed-in team member's own email choices. The answer carries `item` with
+    /// `gettingStartedTips` and `newsAndOffers` (booleans) and `alwaysSent` (the kinds of email
+    /// that are always sent and cannot be switched off). There is no user id: the user is always
+    /// the caller.
+    public func getMyEmailPreferences(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
+        try await transport.send(
+            path: "/{version}/account/me/email-preferences",
+            method: "GET",
+            request: request,
+            scope: .project,
+            timeout: timeout,
+            bearerToken: bearerToken
+        )
+    }
+
+    /// Saves the signed-in team member's own email choices: pass `gettingStartedTips` and / or
+    /// `newsAndOffers` (booleans), e.g. `["newsAndOffers": false]`. A field left out keeps its
+    /// value. The answer is the same as `getMyEmailPreferences`.
+    public func updateMyEmailPreferences(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
+        try await transport.send(
+            path: "/{version}/account/me/email-preferences",
+            method: "PUT",
+            request: request,
+            scope: .project,
+            timeout: timeout,
+            bearerToken: bearerToken
+        )
+    }
+
     public func resendAccountVerificationToken(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
         try await transport.send(
             path: "/{version}/account/verify/resend",
@@ -103,6 +132,22 @@ public final class AccountModule: Sendable {
         try await transport.send(
             path: "/{version}/account/stripe/get-portal-url",
             method: "POST",
+            request: request,
+            scope: .project,
+            timeout: timeout,
+            bearerToken: bearerToken
+        )
+    }
+
+    /// The account's costs for the current month. The answer carries `item` with `period`,
+    /// `plan` (`bundle`, `billingPeriod`, `isTrial`, `renewsOn`, `enabledProjects`, `projectCap`,
+    /// `includedRegions`, `regions`), `extraUsage` (left out when there is none), `clusters` (each
+    /// database cluster with its `databases`), `addOns` and `otherRegions` (each other region with
+    /// its `projectCount` and `clusters`).
+    public func getAccountCurrentMonthCosts(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
+        try await transport.send(
+            path: "/{version}/account/costs/current-month",
+            method: "GET",
             request: request,
             scope: .project,
             timeout: timeout,
