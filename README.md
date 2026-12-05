@@ -74,6 +74,18 @@ let _ = try await client.login(.init(userName: "alice@team.io", password: "secre
 let me = try await client.membership.getCurrentUser()
 ```
 
+Sign-up takes the person's marketing choice: `saveEmailUser`, `saveUserNameUser`
+and `savePhoneUser` take `marketingOptIn` (`true` = the person agreed to news and
+offers). Leave it out and the person starts with marketing off. Transactional
+e-mails always go.
+
+```swift
+_ = try await client.membership.saveEmailUser(
+    ["email": "ada@example.com", "password": "secret1"],
+    marketingOptIn: true
+)
+```
+
 ## Quickstart — Hub
 
 ```swift
