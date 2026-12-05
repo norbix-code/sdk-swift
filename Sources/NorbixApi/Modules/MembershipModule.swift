@@ -22,6 +22,14 @@ public final class MembershipModule: Sendable {
         self.transport = transport
     }
 
+    /// The request with `marketingOptIn` set when one is given; unchanged otherwise.
+    static func withMarketingOptIn(_ request: [String: Any], _ marketingOptIn: Bool?) -> [String: Any] {
+        guard let marketingOptIn else { return request }
+        var out = request
+        out["marketingOptIn"] = marketingOptIn
+        return out
+    }
+
     public func blockUser(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
         try await transport.send(
             path: "/{version}/membership/auth/block",
@@ -55,33 +63,48 @@ public final class MembershipModule: Sendable {
         )
     }
 
-    public func saveUserNameUser(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
+    /// Signs a person up with a user name and password.
+    ///
+    /// `marketingOptIn`: true = the person agreed to news and offers. Leave it
+    /// out and the person starts with marketing off. Transactional e-mails
+    /// always go. When given, it wins over a `marketingOptIn` in `request`.
+    public func saveUserNameUser(_ request: [String: Any] = [:], marketingOptIn: Bool? = nil, timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
         try await transport.send(
             path: "/{version}/membership/auth/register/user-name",
             method: "POST",
-            request: request,
+            request: Self.withMarketingOptIn(request, marketingOptIn),
             scope: .optional,
             timeout: timeout,
             bearerToken: bearerToken
         )
     }
 
-    public func saveEmailUser(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
+    /// Signs a person up with an e-mail address and password.
+    ///
+    /// `marketingOptIn`: true = the person agreed to news and offers. Leave it
+    /// out and the person starts with marketing off. Transactional e-mails
+    /// always go. When given, it wins over a `marketingOptIn` in `request`.
+    public func saveEmailUser(_ request: [String: Any] = [:], marketingOptIn: Bool? = nil, timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
         try await transport.send(
             path: "/{version}/membership/auth/register/email",
             method: "POST",
-            request: request,
+            request: Self.withMarketingOptIn(request, marketingOptIn),
             scope: .optional,
             timeout: timeout,
             bearerToken: bearerToken
         )
     }
 
-    public func savePhoneUser(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
+    /// Signs a person up with a phone number.
+    ///
+    /// `marketingOptIn`: true = the person agreed to news and offers. Leave it
+    /// out and the person starts with marketing off. Transactional e-mails
+    /// always go. When given, it wins over a `marketingOptIn` in `request`.
+    public func savePhoneUser(_ request: [String: Any] = [:], marketingOptIn: Bool? = nil, timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
         try await transport.send(
             path: "/{version}/membership/auth/register/phone",
             method: "POST",
-            request: request,
+            request: Self.withMarketingOptIn(request, marketingOptIn),
             scope: .project,
             timeout: timeout,
             bearerToken: bearerToken

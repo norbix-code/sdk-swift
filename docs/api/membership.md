@@ -33,6 +33,22 @@
 | `verifyEmailAddress(token:)` | `POST` | `/{version}/membership/userauth/email-verification/confirm` | `optional` |
 | `resendEmailAddressVerification(email:)` | `POST` | `/{version}/membership/userauth/email-verification/resend` | `optional` |
 
+## Sign-up and marketing
+
+`saveEmailUser`, `saveUserNameUser` and `savePhoneUser` take `marketingOptIn`:
+`true` when the person agreed to news and offers (the sign-up form's checkbox).
+Leave it out and the person starts with marketing off. Transactional e-mails
+always go. A person who is already a contact keeps their own choice.
+
+```swift
+_ = try await api.membership.saveEmailUser(
+    ["email": "ada@example.com", "password": "secret1"],
+    marketingOptIn: true
+)
+```
+
+The same key can go in the request dictionary; the parameter wins when both are given.
+
 ## Social sign-in and link identity
 
 Project users can sign in with Google, Apple, Microsoft, GitHub, Facebook, X or
