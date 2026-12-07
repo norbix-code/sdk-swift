@@ -32,12 +32,40 @@ public struct LoginCredentials: Sendable {
     /// sign-in. The server renews a token in use (see
     /// `NorbixConfig.onSessionToken`).
     public let rememberMe: Bool
+    /// The 6-digit code of the second sign-in step, for a project that asks
+    /// for an e-mailed code after the password. The first call (no code)
+    /// throws a `NorbixError` whose `signInCode?.kind` is `.codeNeeded`; send
+    /// the same user name and password again with the code. Sent as
+    /// `meta.signInCode`; `nil` or empty sends nothing.
+    public let signInCode: String?
 
-    public init(userName: String, password: String, provider: String = "credentials", rememberMe: Bool = false) {
+    public init(
+        userName: String,
+        password: String,
+        provider: String = "credentials",
+        rememberMe: Bool = false,
+        signInCode: String? = nil
+    ) {
         self.userName = userName
         self.password = password
         self.provider = provider
         self.rememberMe = rememberMe
+        self.signInCode = signInCode
+    }
+
+    /// The `POST /auth` body. Without a code it is the same four fields as
+    /// before; with one, the code travels in `meta`.
+    package var requestBody: [String: Any] {
+        var body: [String: Any] = [
+            "userName": userName,
+            "password": password,
+            "provider": provider,
+            "rememberMe": rememberMe
+        ]
+        if let signInCode, !signInCode.isEmpty {
+            body["meta"] = ["signInCode": signInCode]
+        }
+        return body
     }
 }
 

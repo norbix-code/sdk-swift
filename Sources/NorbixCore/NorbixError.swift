@@ -21,6 +21,10 @@ public struct NorbixError: Error, LocalizedError, Sendable, Equatable {
     /// (never below 0). `nil` when the header is absent or unreadable. A 429
     /// `CM-ERRORS-LOGGING-003` from `writeLogs` carries it.
     public let retryAfterSeconds: Int?
+    /// The values of the answer's `responseStatus.meta`, as text. Empty when
+    /// the answer has none. A "sign-in code needed" answer carries `method`
+    /// and `sentTo` here (see `signInCode`).
+    public let meta: [String: String]
 
     public init(
         message: String,
@@ -29,7 +33,8 @@ public struct NorbixError: Error, LocalizedError, Sendable, Equatable {
         details: [String: String] = [:],
         rawBody: String? = nil,
         errors: [NorbixErrorItem] = [],
-        retryAfterSeconds: Int? = nil
+        retryAfterSeconds: Int? = nil,
+        meta: [String: String] = [:]
     ) {
         self.message = message
         self.status = status
@@ -38,6 +43,7 @@ public struct NorbixError: Error, LocalizedError, Sendable, Equatable {
         self.rawBody = rawBody
         self.errors = errors
         self.retryAfterSeconds = retryAfterSeconds
+        self.meta = meta
     }
 
     /// Same value as `status`. The name every Norbix SDK uses for it.
@@ -106,7 +112,8 @@ public struct NorbixError: Error, LocalizedError, Sendable, Equatable {
             details: flat,
             rawBody: rawBody,
             errors: items,
-            retryAfterSeconds: retryAfterSeconds
+            retryAfterSeconds: retryAfterSeconds,
+            meta: textValues(of: source["meta"])
         )
     }
 
@@ -177,6 +184,11 @@ public struct NorbixError: Error, LocalizedError, Sendable, Equatable {
         }
     }
 
+    private static func textValues(of value: Any?) -> [String: String] {
+        guard let map = value as? [String: Any] else { return [:] }
+        return map.mapValues { stringify($0) }
+    }
+
     private static func text(_ value: Any?) -> String? {
         guard let s = value as? String, !s.isEmpty else { return nil }
         return s
@@ -215,6 +227,90 @@ extension NorbixError {
     /// `true` when `error` is a `NorbixError` that `isEmailNotVerified`.
     public static func isEmailNotVerifiedError(_ error: Error) -> Bool {
         (error as? NorbixError)?.isEmailNotVerified ?? false
+    }
+}
+
+/// What the second sign-in step said, for a project that asks for an e-mailed
+/// code after the password (project setting `RequireSignInEmailCode`).
+public enum SignInCodeKind: String, Sendable, Equatable, CaseIterable {
+    /// The password was right, a 6-digit code was e-mailed, nobody is signed
+    /// in yet. Ask for the code and send the same user name and password
+    /// again with `signInCode`. The same request without a code sends a new
+    /// one (not within 30 seconds of the last).
+    case codeNeeded
+    /// The code is wrong, used or older than 10 minutes. Let the user type again.
+    case wrongCode
+    /// Five wrong codes: code sign-in is locked for 30 minutes.
+    case locked
+    /// Five codes were sent within 30 minutes; wait before asking for another.
+    case tooManyCodes
+    /// The project cannot send the e-mail right now.
+    case cannotSend
+}
+
+/// The second sign-in step, read from a `NorbixError` (`error.signInCode`).
+public struct SignInCodeStep: Sendable, Equatable {
+    public let kind: SignInCodeKind
+    /// How the code travels. `EmailCode` today. Set for `.codeNeeded`.
+    public let method: String?
+    /// The masked address the code went to (`to•••@example.com`). Set for `.codeNeeded`.
+    public let sentTo: String?
+
+    public init(kind: SignInCodeKind, method: String? = nil, sentTo: String? = nil) {
+        self.kind = kind
+        self.method = method
+        self.sentTo = sentTo
+    }
+}
+
+extension NorbixError {
+    /// The gateway's codes for a password sign-in that stopped at the second
+    /// step (all HTTP 401): a code was e-mailed and is needed, …
+    public static let signInCodeNeededErrorCode = "CM-ERRORS-MEMBERSHIP-USERS-055"
+    /// … the code is wrong, used or older than 10 minutes, …
+    public static let signInCodeWrongErrorCode = "CM-ERRORS-MEMBERSHIP-USERS-056"
+    /// … five wrong codes locked code sign-in for 30 minutes, …
+    public static let signInCodeLockedErrorCode = "CM-ERRORS-MEMBERSHIP-USERS-057"
+    /// … five codes were sent within 30 minutes, …
+    public static let signInCodeTooManyErrorCode = "CM-ERRORS-MEMBERSHIP-USERS-058"
+    /// … or the project cannot send the e-mail right now.
+    public static let signInCodeCannotSendErrorCode = "CM-ERRORS-MEMBERSHIP-USERS-059"
+
+    private static let signInCodeKinds: [String: SignInCodeKind] = [
+        signInCodeNeededErrorCode: .codeNeeded,
+        signInCodeWrongErrorCode: .wrongCode,
+        signInCodeLockedErrorCode: .locked,
+        signInCodeTooManyErrorCode: .tooManyCodes,
+        signInCodeCannotSendErrorCode: .cannotSend,
+    ]
+
+    /// The second sign-in step, when this error is one of its answers (HTTP
+    /// 401 with one of the five codes, as the error's own code or any entry
+    /// of `errors`); `nil` for every other error. The error stays a plain
+    /// `NorbixError`, so older `catch` blocks keep working. For `.codeNeeded`,
+    /// `method` and `sentTo` come from the answer's `responseStatus.meta`.
+    ///
+    /// The SDK never keeps the password: the app holds it in memory until the
+    /// code is typed.
+    public var signInCode: SignInCodeStep? {
+        guard status == 401 else { return nil }
+        let codes = [code] + errors.compactMap(\.errorCode)
+        guard let kind = codes.lazy.compactMap({ Self.signInCodeKinds[$0] }).first else { return nil }
+        // An error's own `context` is read too; `responseStatus.meta` wins.
+        let context = errors.first { !$0.context.isEmpty }?.context ?? [:]
+        func value(_ key: String) -> String? {
+            let text = meta[key] ?? context[key]
+            return text?.isEmpty == false ? text : nil
+        }
+        return SignInCodeStep(kind: kind, method: value("method"), sentTo: value("sentTo"))
+    }
+
+    /// `true` when this is an answer of the second sign-in step (`signInCode`).
+    public var isSignInCodeError: Bool { signInCode != nil }
+
+    /// `true` when `error` is a `NorbixError` that `isSignInCodeError`.
+    public static func isSignInCodeError(_ error: Error) -> Bool {
+        (error as? NorbixError)?.isSignInCodeError ?? false
     }
 }
 
