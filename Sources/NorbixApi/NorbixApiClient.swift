@@ -155,17 +155,18 @@ public final class NorbixApiClient: Sendable {
     /// Sends `rememberMe` (default `false`): the token lives a sliding 12 hours, or 30 days
     /// with `rememberMe: true`, never more than 90 days from sign-in. The server renews a token
     /// in use; the client swaps it in and calls `onSessionToken`.
+    ///
+    /// A project that asks for an e-mailed code after the password answers the first call
+    /// with a `NorbixError` whose `signInCode?.kind` is `.codeNeeded` (`sentTo` is the masked
+    /// address): nobody is signed in yet. Call again with the same user name and password
+    /// plus `signInCode`. The same call without a code sends a new one. The client never
+    /// keeps the password.
     @discardableResult
     public func login(_ credentials: LoginCredentials) async throws -> AuthResponse {
         let auth: AuthResponse = try await transport.send(
             path: "/auth",
             method: "POST",
-            request: [
-                "userName": credentials.userName,
-                "password": credentials.password,
-                "provider": credentials.provider,
-                "rememberMe": credentials.rememberMe
-            ],
+            request: credentials.requestBody,
             scope: .unauthenticated,
             as: AuthResponse.self
         )

@@ -517,6 +517,8 @@ with `rememberMe: true`, and never more than **90 days** from the sign-in.
 - **`rememberMe`.** `client.login(.init(userName:password:rememberMe:))` takes
   `rememberMe` (default `false`) and sends it. With the raw
   `client.auth.authenticate([...])`, put `"rememberMe": true` in the dictionary.
+- **Sign-in code (a code by e-mail after the password).** See
+  [Sign-in code](#sign-in-code) below.
 - **The token is renewed for you.** When less than half of a token's time is
   left, an answer carries a fresh token in the `norbix-session-token` header.
   If the request carried the client's stored bearer token (from `bearerToken`,
@@ -711,6 +713,46 @@ import NorbixApi
 let cfg = try NorbixConfig.fromEnvironment(target: .api)
 let client = NorbixApiClient(config: cfg)
 ```
+
+### Sign-in code
+
+A project can ask every password sign-in for a 6-digit code sent to the login's
+e-mail address (project setting `RequireSignInEmailCode`, switched on in Cloud
+or with the Hub's `PUT /{version}/membership/authorization`). There are no
+extra routes. The first `client.login` (right password, no code)
+throws a `NorbixError` whose `signInCode?.kind` is `.codeNeeded`: nobody is
+signed in, a code is in the mailbox, and `sentTo` is the masked address to
+show. Send the same user name and password again with `signInCode`. The same
+call without a code sends a new one (nothing new is sent within 30 seconds). A
+login with no e-mail address is not asked. The SDK never keeps the password:
+hold it in memory only while the code screen is open.
+
+```swift
+let userName = "tom.baker@bookclub.example"
+do {
+    try await client.login(.init(userName: userName, password: password))
+} catch let error as NorbixError {
+    guard let step = error.signInCode else { throw error }
+    // step.kind: .codeNeeded, .wrongCode, .locked, .tooManyCodes, .cannotSend
+    if step.kind == .codeNeeded { showCodeScreen(sentTo: step.sentTo) } // "to•••@bookclub.example"
+}
+// later, with the code the user typed:
+try await client.login(.init(userName: userName, password: password, signInCode: "123456"))
+```
+
+The error is still a plain `NorbixError` (HTTP 401), so older `catch` blocks
+keep working; `error.isSignInCodeError` and `NorbixError.isSignInCodeError(error)`
+say whether it is one of these answers. With the raw
+`client.auth.authenticate([...])`, put the code in
+`"meta": ["signInCode": "123456"]`.
+
+| `kind`          | gateway code (HTTP 401)          | constant on `NorbixError`       | what to do                                                                          |
+| --------------- | -------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------- |
+| `.codeNeeded`   | `CM-ERRORS-MEMBERSHIP-USERS-055` | `signInCodeNeededErrorCode`     | ask for the code; `method` is `EmailCode`, `sentTo` the masked address              |
+| `.wrongCode`    | `…-056`                          | `signInCodeWrongErrorCode`      | wrong, used or older than 10 minutes: let the user type again or ask for a new code |
+| `.locked`       | `…-057`                          | `signInCodeLockedErrorCode`     | five wrong codes: code sign-in is locked for 30 minutes                             |
+| `.tooManyCodes` | `…-058`                          | `signInCodeTooManyErrorCode`    | five codes sent within 30 minutes: wait before asking for another                   |
+| `.cannotSend`   | `…-059`                          | `signInCodeCannotSendErrorCode` | the project cannot send the e-mail right now                                        |
 
 ## Errors
 

@@ -159,12 +159,7 @@ public final class NorbixHubClient: Sendable {
         let auth: AuthResponse = try await transport.send(
             path: "/auth",
             method: "POST",
-            request: [
-                "userName": credentials.userName,
-                "password": credentials.password,
-                "provider": credentials.provider,
-                "rememberMe": credentials.rememberMe
-            ],
+            request: credentials.requestBody,
             scope: .unauthenticated,
             as: AuthResponse.self
         )
