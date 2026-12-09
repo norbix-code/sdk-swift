@@ -215,6 +215,45 @@ public struct FileDetails: Decodable, Sendable {
     }
 }
 
+/// A copy Norbix made of a file — a resized picture `images.resize` made —
+/// and which copy it is. Mirrors the gateway `FileCopyDto`.
+public struct FileCopy: Codable, Sendable, Equatable {
+    /// The copy itself: its own file id, path and size.
+    public let file: FileRef
+    /// Which copy it is, for example `"medium"` or `"300x150"`.
+    public let variant: String
+
+    public init(file: FileRef, variant: String) {
+        self.file = file
+        self.variant = variant
+    }
+
+    private enum CodingKeys: String, CodingKey { case file, variant }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.file = try c.decode(FileRef.self, forKey: .file)
+        self.variant = try c.decodeIfPresent(String.self, forKey: .variant) ?? ""
+    }
+}
+
+/// The copies Norbix made of one file (`getFileCopies`).
+public struct FileCopies: Decodable, Sendable {
+    /// Every copy of the file; empty when it has none.
+    public let copies: [FileCopy]
+
+    public init(copies: [FileCopy]) {
+        self.copies = copies
+    }
+
+    private enum CodingKeys: String, CodingKey { case copies }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.copies = try c.decodeIfPresent([FileCopy].self, forKey: .copies) ?? []
+    }
+}
+
 /// One step of a files-integration test — for example the upload, the read,
 /// the listing or the delete. Mirrors the gateway `IntegrationTestResultItemDto`.
 public struct IntegrationTestResultItem: Codable, Sendable, Equatable {
@@ -461,6 +500,35 @@ public final class FilesModule: Sendable {
             timeout: timeout,
             bearerToken: bearerToken,
             as: FileDetails.self
+        )
+    }
+
+    /// List the copies Norbix made of a file — the resized pictures
+    /// `images.resize` made of it — each with its own file id, path and size
+    /// and its `variant` (which copy it is, e.g. `"medium"`). Read-only:
+    /// deleting the file deletes its copies. `id` is the original's
+    /// `nbfl_…` id or its bare UUID.
+    ///
+    /// ```swift
+    /// let copies = try await client.files.getFileCopies(
+    ///     integrationId: "nbin_123", id: "nbfl_7f3…"
+    /// )
+    /// for copy in copies.copies { print(copy.variant, copy.file.resource.id) }
+    /// ```
+    public func getFileCopies(
+        integrationId: String,
+        id: String,
+        timeout: TimeInterval? = nil,
+        bearerToken: String? = nil
+    ) async throws -> FileCopies {
+        try await transport.send(
+            path: "/{version}/files/{filesIntegrationId}/by-id/{id}/copies",
+            method: "GET",
+            request: ["filesIntegrationId": integrationId, "id": id],
+            scope: .project,
+            timeout: timeout,
+            bearerToken: bearerToken,
+            as: FileCopies.self
         )
     }
 
