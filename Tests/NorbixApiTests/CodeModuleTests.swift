@@ -2,9 +2,9 @@ import XCTest
 @testable import NorbixApi
 import NorbixCore
 
-/// `client.code` — the four Workflows Beta routes of the Api host
-/// (`Code.Workflows.md` §7, "App users resume from the API host"), through the
-/// mock executor: verb, full path, and where each parameter goes.
+/// `client.code` — a marketplace function called directly (gateway `Code.Marketplace.md` §8,
+/// §10.8) and the four Workflows Beta routes of the Api host (`Code.Workflows.md` §7, "App users
+/// resume from the API host"), through the mock executor: verb, full path, and where each parameter goes.
 final class ApiCodeModuleTests: XCTestCase {
 
     private func makeClient(_ mock: MockHTTPExecutor) throws -> NorbixApiClient {
@@ -20,6 +20,56 @@ final class ApiCodeModuleTests: XCTestCase {
         let url = try XCTUnwrap(mock.lastRequest?.url)
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         return Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+    }
+
+    func testInvokeMarketplaceFunction() async throws {
+        let mock = MockHTTPExecutor()
+        mock.responseBody = Data(#"""
+        {"isSuccess":true,"output":{"translatedText":"namas","detectedSourceLanguage":"en","sourceLanguage":"en","targetLanguage":"lt"}}
+        """#.utf8)
+        let client = try makeClient(mock)
+
+        let answer = try await client.code.invokeMarketplaceFunction([
+            "functionViewId": "func_4wfmGwMTHP1hZwdfy1NQDe",
+            "payload": ["text": "house", "target": "lt", "fallbackTarget": "en"],
+        ]) as? [String: Any]
+
+        XCTAssertEqual(mock.lastRequest?.httpMethod, "POST")
+        XCTAssertEqual(mock.lastRequest?.url?.path, "/v3/code/marketplace/functions/func_4wfmGwMTHP1hZwdfy1NQDe/invoke")
+        XCTAssertEqual(try query(mock), [:])
+        let sent = try body(mock)
+        XCTAssertNil(sent["functionViewId"])
+        XCTAssertEqual(sent["payload"] as? [String: String], ["text": "house", "target": "lt", "fallbackTarget": "en"])
+        XCTAssertEqual(mock.lastRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer k")
+        let output = answer?["output"] as? [String: Any]
+        XCTAssertEqual(output?["translatedText"] as? String, "namas")
+        XCTAssertEqual(output?["detectedSourceLanguage"] as? String, "en")
+    }
+
+    /// Over the user's limit: one request (a POST is not retried), and the error says which limit and when to try again.
+    func testInvokeMarketplaceFunctionOverTheLimit() async throws {
+        let mock = MockHTTPExecutor()
+        mock.responseQueue = [(
+            status: 429,
+            body: Data(#"""
+            {"isSuccess":false,"output":{"reason":"limit","message":"One user may call this function 30 times a minute, and that is used up. Try again in 41 seconds."},
+             "responseStatus":{"errorCode":"CM-ERRORS-MARKETPLACE-055","message":"One user may call this function 30 times a minute, and that is used up. Try again in 41 seconds.",
+               "errors":[{"errorCode":"CM-ERRORS-MARKETPLACE-055","message":"One user may call this function 30 times a minute, and that is used up. Try again in 41 seconds."}]}}
+            """#.utf8),
+            headers: ["Retry-After": "41", "Content-Type": "application/json"]
+        )]
+        let client = try makeClient(mock)
+
+        do {
+            _ = try await client.code.invokeMarketplaceFunction(["functionViewId": "func_1", "payload": ["text": "house", "target": "lt"]])
+            XCTFail("expected the call to fail")
+        } catch let error as NorbixError {
+            XCTAssertEqual(error.status, 429)
+            XCTAssertEqual(error.code, "CM-ERRORS-MARKETPLACE-055")
+            XCTAssertEqual(error.retryAfterSeconds, 41)
+            XCTAssertEqual(error.message, "One user may call this function 30 times a minute, and that is used up. Try again in 41 seconds.")
+        }
+        XCTAssertEqual(mock.capturedRequests.count, 1)
     }
 
     func testGetCodeWorkflowWaitingRuns() async throws {
