@@ -219,6 +219,24 @@ final class HubSchemaContentContractTests: XCTestCase {
         XCTAssertEqual(file["originalFileName"] as? String, "report.pdf")
     }
 
+    func testGetFileCopiesHitsTheCopiesRouteWithBothIdsInTheQuery() async throws {
+        let mock = MockHTTPExecutor()
+        mock.responseBody = Data(#"""
+        {"copies":[{"file":{"resource":{"id":"nbfl_m1","originalFileName":"photo-medium.jpg"},"path":"pics/photo-medium.jpg"},"variant":"medium"}],"responseStatus":{"isSuccess":true}}
+        """#.utf8)
+        let client = try makeClient(mock)
+
+        let answer = try await client.files.getFileCopies(["filesIntegrationId": "nbin_1", "id": "nbfl_7f3"])
+
+        XCTAssertEqual(mock.lastRequest?.httpMethod, "GET")
+        XCTAssertEqual(mock.lastRequest?.url?.path, "/v3/files/item/by-id/copies")
+        XCTAssertEqual(queryItems(mock)["filesIntegrationId"], "nbin_1")
+        XCTAssertEqual(queryItems(mock)["id"], "nbfl_7f3")
+        XCTAssertNil(mock.lastRequest?.httpBody)
+        let copies = try XCTUnwrap((answer as? [String: Any])?["copies"] as? [[String: Any]])
+        XCTAssertEqual(copies.first?["variant"] as? String, "medium")
+    }
+
     func testGetFileByIdUnknownIdIsA404() async throws {
         let error = try await refusal("CM-ERRORS-FILES-002", status: 404) { client in
             try await client.files.getFileById(["filesIntegrationId": "nbin_1", "id": "nbfl_nope"])

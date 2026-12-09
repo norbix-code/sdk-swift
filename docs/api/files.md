@@ -16,6 +16,7 @@ and are addressed by a **path** inside that integration's storage.
 | `testFilesIntegration` | `POST` | `/{version}/files/{filesIntegrationId}/test` | `project` |
 | `getPublicFile` | `GET` | `/{version}/files/public/{PublicId}/{Name*}` | `unauthenticated` |
 | `getFileById` | `GET` | `/{version}/files/{filesIntegrationId}/by-id/{id}` | `project` |
+| `getFileCopies` | `GET` | `/{version}/files/{filesIntegrationId}/by-id/{id}/copies` | `project` |
 
 ## Uploading
 
@@ -47,6 +48,16 @@ print(details.file?.resource.originalFileName ?? "?", details.isPublic ?? false)
 
 An id no file of the integration has is a plain `404` (file not found). A
 record's file field accepts the `nbfl_…` id or its bare UUID.
+
+`getFileCopies(integrationId:id:)` lists the copies Norbix made of a picture
+(the resized pictures of `images.resize`), each with its own file and its
+`variant` (which copy it is, e.g. `medium`). Read-only: deleting the file
+deletes its copies.
+
+```swift
+let copies = try await client.files.getFileCopies(integrationId: "nbin_123", id: "nbfl_7f3…")
+for copy in copies.copies { print(copy.variant, copy.file.path) }
+```
 
 ## Testing an integration
 

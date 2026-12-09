@@ -319,6 +319,37 @@ final class SchemaContentContractTests: XCTestCase {
         }
     }
 
+    func testGetFileCopiesHitsTheCopiesRouteAndDecodesEachCopy() async throws {
+        let mock = MockHTTPExecutor()
+        mock.responseBody = Data(#"""
+        {"copies":[{"file":{"resource":{"id":"nbfl_m1","originalFileName":"photo-medium.jpg","extension":"jpg","sizeBytes":512},
+                           "integrationId":"nbin_1","provider":"AwsS3","path":"pics/photo-medium.jpg"},
+                    "variant":"medium"}],
+         "responseStatus":{"isSuccess":true}}
+        """#.utf8)
+        let client = try makeClient(mock)
+
+        let answer = try await client.files.getFileCopies(integrationId: "nbin_1", id: "nbfl_7f3")
+
+        XCTAssertEqual(mock.lastRequest?.httpMethod, "GET")
+        XCTAssertEqual(mock.lastRequest?.url?.path, "/v3/files/nbin_1/by-id/nbfl_7f3/copies")
+        XCTAssertNil(mock.lastRequest?.url?.query, "both ids are path parameters")
+        XCTAssertEqual(answer.copies.count, 1)
+        XCTAssertEqual(answer.copies.first?.variant, "medium")
+        XCTAssertEqual(answer.copies.first?.file.resource.id, "nbfl_m1")
+        XCTAssertEqual(answer.copies.first?.file.path, "pics/photo-medium.jpg")
+    }
+
+    func testGetFileCopiesWithNoCopiesIsAnEmptyList() async throws {
+        let mock = MockHTTPExecutor()
+        mock.responseBody = Data(#"{"copies":[],"responseStatus":{"isSuccess":true}}"#.utf8)
+        let client = try makeClient(mock)
+
+        let answer = try await client.files.getFileCopies(integrationId: "nbin_1", id: "nbfl_7f3")
+
+        XCTAssertTrue(answer.copies.isEmpty)
+    }
+
     // MARK: - New refusal codes
 
     func testArrayFiltersPairingRefusalIs014WithAReason() async throws {

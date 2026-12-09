@@ -25,6 +25,7 @@
 | `makeFolderPublic` | `POST` | `/{version}/files/folder/public` | `project` |
 | `makeFolderPrivate` | `POST` | `/{version}/files/folder/private` | `project` |
 | `getFileById` | `GET` | `/{version}/files/item/by-id` | `project` |
+| `getFileCopies` | `GET` | `/{version}/files/item/by-id/copies` | `project` |
 
 ## Public links
 
@@ -58,6 +59,18 @@ moved file has a new id). Both ids go in the query string; the answer is the
 
 ```swift
 let info = try await client.files.getFileById([
+    "filesIntegrationId": "nbin_1",
+    "id": "nbfl_7f3…"
+])
+```
+
+`getFileCopies` lists the copies Norbix made of a picture (the resized
+pictures of `images.resize`), with the same two query parameters. The answer
+has `copies`: one item per copy with `file` (its own id, path and size) and
+`variant` (e.g. `medium`). Read-only: deleting the file deletes its copies.
+
+```swift
+let copies = try await client.files.getFileCopies([
     "filesIntegrationId": "nbin_1",
     "id": "nbfl_7f3…"
 ])

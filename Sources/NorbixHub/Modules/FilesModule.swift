@@ -229,6 +229,25 @@ public final class FilesModule: Sendable {
         )
     }
 
+    /// `GET /{version}/files/item/by-id/copies`
+    ///
+    /// Lists the copies Norbix made of a file — the resized pictures
+    /// `images.resize` made of it. Send `filesIntegrationId` and `id` (the
+    /// original's `nbfl_…` id or its bare UUID; both go in the query string).
+    /// Answers `copies`: one item per copy with `file` (its own id, path and
+    /// size) and `variant` (which copy it is, e.g. `medium`). Read-only:
+    /// deleting the file deletes its copies.
+    public func getFileCopies(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
+        try await transport.send(
+            path: "/{version}/files/item/by-id/copies",
+            method: "GET",
+            request: request,
+            scope: .project,
+            timeout: timeout,
+            bearerToken: bearerToken
+        )
+    }
+
     // MARK: - Integrations
 
     /// `POST /{version}/files/integrations/test`
