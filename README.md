@@ -690,6 +690,10 @@ Workflows (beta; bugs may occur): `hub.code` has the 26 `code/workflows` routes
 client has the four end-user routes — `getCodeWorkflowWaitingRuns`,
 `resumeCodeWorkflowRun` and the two signed resume links, which need no session.
 
+A marketplace function, called directly by the signed-in user (Google Translate's
+`translate.text`, for one): `client.code.invokeMarketplaceFunction(["functionViewId": "func_…",
+"payload": [...]])` answers in the same request — see [docs/api/code.md](./docs/api/code.md).
+
 ## Environment configuration
 
 ```bash
