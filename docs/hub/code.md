@@ -111,12 +111,13 @@ let page = try await hub.code.discoverMarketplace(["category": "email", "pageSiz
 
 Enable a Composio listing with your own Composio key. `composioApiKey` is
 write-only (never read back); `composioIntegrationName` names the Code
-integration created from it (default `Composio`). Later connections reuse that
-integration (`codeIntegrationId`):
+integration created from it (default `Composio`). The listing goes inside
+`integration`; the key fields sit next to it. Later connections reuse that
+integration (`integration.config.composioIntegrationId`) instead of a new key:
 
 ```swift
 _ = try await hub.code.saveMarketplaceIntegration([
-    "listingViewId": "ml_composio_gmail_v1",
+    "integration": ["listingViewId": "ml_composio_gmail_v1"],
     "composioApiKey": "<your Composio key>",
     "composioIntegrationName": "Composio",
 ])
