@@ -72,11 +72,15 @@ final class HubCodeModuleTests: XCTestCase {
         XCTAssertEqual(try query(mock), ["pageSize": "25", "startingAfter": "GMAIL_A", "prefix": "GMAIL_"])
 
         _ = try await code.saveMarketplaceIntegration([
-            "listingViewId": "ml_composio_gmail_v1",
+            "integration": ["listingViewId": "ml_composio_gmail_v1"],
             "composioApiKey": "placeholder-not-a-key",
             "composioIntegrationName": "Composio",
         ])
         let sent = try body(mock)
+        // The gateway reads the listing from SaveMarketplaceIntegration.Integration; the key fields are top-level.
+        let integration = try XCTUnwrap(sent["integration"] as? [String: Any])
+        XCTAssertEqual(integration["listingViewId"] as? String, "ml_composio_gmail_v1")
+        XCTAssertNil(sent["listingViewId"])
         XCTAssertEqual(sent["composioApiKey"] as? String, "placeholder-not-a-key")
         XCTAssertEqual(sent["composioIntegrationName"] as? String, "Composio")
     }
