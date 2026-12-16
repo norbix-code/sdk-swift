@@ -459,6 +459,34 @@ public final class CodeModule: Sendable {
         )
     }
 
+    /// GET /{version}/code/marketplace/categories — the capability categories
+    /// with the number of listings in each (`totalListings`, `categories`).
+    public func getMarketplaceCategories(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
+        try await transport.send(
+            path: "/{version}/code/marketplace/categories",
+            method: "GET",
+            request: request,
+            scope: .project,
+            timeout: timeout,
+            bearerToken: bearerToken
+        )
+    }
+
+    /// GET /{version}/code/marketplace/discover — listings of one category or
+    /// vendor in three groups (`ready`, `onConnection`, `notConnected`) with
+    /// `hasMore`. Pass exactly one of `category` / `vendor`; page with
+    /// `pageSize` and `startingAfter`.
+    public func discoverMarketplace(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
+        try await transport.send(
+            path: "/{version}/code/marketplace/discover",
+            method: "GET",
+            request: request,
+            scope: .project,
+            timeout: timeout,
+            bearerToken: bearerToken
+        )
+    }
+
     public func getCodeFunctions(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
         try await transport.send(
             path: "/{version}/code/functions",

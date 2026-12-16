@@ -52,6 +52,8 @@ for `GET` / `DELETE` and the JSON body otherwise.
 | `getMarketplaceFunctionTokens` | `GET` | `/{version}/code/marketplace/integrations/{IntegrationViewId}/functions/{FunctionViewId}/tokens` | `project` |
 | `invokeMarketplaceFunction` | `POST` | `/{version}/code/marketplace/functions/{FunctionViewId}/invoke` | `project` |
 | `getMarketplaceFunctionRuns` | `GET` | `/{version}/code/marketplace/functions/runs` | `project` |
+| `getMarketplaceCategories` | `GET` | `/{version}/code/marketplace/categories` | `project` |
+| `discoverMarketplace` | `GET` | `/{version}/code/marketplace/discover` | `project` |
 | `getCodeFunctions` | `GET` | `/{version}/code/functions` | `project` |
 | `getCodeFunctionQualifiers` | `GET` | `/{version}/code/functions/qualifiers` | `project` |
 | `invokeCodeFunction` | `POST` | `/{version}/code/functions/invoke` | `project` |
@@ -84,6 +86,47 @@ for `GET` / `DELETE` and the JSON body otherwise.
 | `openCodeWorkflowResumeLink` | `GET` | `/{version}/code/workflows/resume/{Token}` | `optional` |
 | `useCodeWorkflowResumeLink` | `POST` | `/{version}/code/workflows/resume/{Token}` | `optional` |
 
+
+## Composio listings and discovery
+
+Composio toolkits are Code Marketplace listings too: a listing carries `source`
+(`Norbix`, `Mcp` or `Composio`) and `sourceRef` (`toolkit`, `version`,
+`toolsCount`). Browse only them with the `sources` filter:
+
+```swift
+let composio = try await hub.code.getMarketplaceListings(["sources": ["Composio"]])
+```
+
+Find a tool by what it does, not by name. `getMarketplaceCategories` lists the
+capability categories with their listing counts (`totalListings`, `categories`);
+`discoverMarketplace` takes exactly one of `category` or `vendor` and answers
+three groups — `ready` (call it now), `onConnection` (enable or add a function
+first) and `notConnected` — plus `hasMore`. Page with `pageSize` and the
+`startingAfter` token of the last answer:
+
+```swift
+let categories = try await hub.code.getMarketplaceCategories()
+let page = try await hub.code.discoverMarketplace(["category": "email", "pageSize": 20])
+```
+
+Enable a Composio listing with your own Composio key. `composioApiKey` is
+write-only (never read back); `composioIntegrationName` names the Code
+integration created from it (default `Composio`). Later connections reuse that
+integration (`codeIntegrationId`):
+
+```swift
+_ = try await hub.code.saveMarketplaceIntegration([
+    "listingViewId": "ml_composio_gmail_v1",
+    "composioApiKey": "<your Composio key>",
+    "composioIntegrationName": "Composio",
+])
+```
+
+A Composio connection has one function per tool. The tool catalog is paged —
+`getMarketplaceFunctionCatalog` takes `pageSize`, `startingAfter` and a
+`prefix` (for example `GMAIL_`) and answers `hasMore`. A Code integration with
+provider `Composio` (`saveCodeIntegration`, a secret `apiKey`) can also be
+created on its own.
 
 ## Marketplace function runs
 

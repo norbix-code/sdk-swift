@@ -158,6 +158,18 @@ value. Remove optional ones with
 `try await hub.integrations.removeIntegrationSecrets("int_…", keys: ["webhookSigningSecret"])`; a
 needed key answers `CM-ERRORS-SECRETS-012` and nothing changes.
 
+## Composio listings and discovery
+
+Composio toolkits (Gmail, HubSpot, Jira and many more) are Code Marketplace
+listings with `source` `Composio`. Find them by capability with
+`hub.code.getMarketplaceCategories()` and
+`hub.code.discoverMarketplace(["category": "email", "pageSize": 20])`
+(groups `ready` / `onConnection` / `notConnected`, paged with `startingAfter`),
+browse them with `getMarketplaceListings(["sources": ["Composio"]])`, and enable
+one with your own key (`composioApiKey`, write-only; `composioIntegrationName`).
+The tool catalog of a connection pages with `pageSize` / `startingAfter` /
+`prefix`. Details: [docs/hub/code.md](docs/hub/code.md#composio-listings-and-discovery).
+
 ## Custom base URL
 
 Both clients accept a `baseUrl` parameter. Use it for a custom domain or

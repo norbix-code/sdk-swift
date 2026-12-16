@@ -2,7 +2,7 @@ import XCTest
 @testable import NorbixHub
 import NorbixCore
 
-/// `hub.code` — every Code Hub endpoint (38: the module switch, the
+/// `hub.code` — every Code Hub endpoint (46: the module switch, the
 /// integrations, the marketplace and the five cloud-function routes of
 /// `Code.Functions.md`), against `MockHTTPExecutor` (the same fake-transport
 /// pattern as `HubSchedulerModuleTests`). Never a real gateway. The table
@@ -33,6 +33,52 @@ final class HubCodeModuleTests: XCTestCase {
         XCTAssertNil(sent["listingViewId"])
         XCTAssertEqual(sent["name"] as? String, "Thanks")
         XCTAssertEqual(sent["references"] as? [String: String], ["orders": "orders", "emailIntegration": "int_1"])
+    }
+
+    func testGetMarketplaceCategoriesIsAPlainGet() async throws {
+        let mock = MockHTTPExecutor()
+        _ = try await makeClient(mock).code.getMarketplaceCategories()
+
+        XCTAssertEqual(mock.lastRequest?.httpMethod, "GET")
+        XCTAssertEqual(mock.lastRequest?.url?.path, "/v3/code/marketplace/categories")
+        XCTAssertEqual(try query(mock), [:])
+    }
+
+    func testDiscoverMarketplaceSendsCategoryAndPagingInTheQuery() async throws {
+        let mock = MockHTTPExecutor()
+        _ = try await makeClient(mock).code.discoverMarketplace([
+            "category": "email",
+            "pageSize": 20,
+            "startingAfter": "cursor_1",
+        ])
+
+        XCTAssertEqual(mock.lastRequest?.httpMethod, "GET")
+        XCTAssertEqual(mock.lastRequest?.url?.path, "/v3/code/marketplace/discover")
+        XCTAssertEqual(try query(mock), ["category": "email", "pageSize": "20", "startingAfter": "cursor_1"])
+    }
+
+    func testComposioFieldsPassThroughBrowseCatalogAndEnable() async throws {
+        let mock = MockHTTPExecutor()
+        let code = try makeClient(mock).code
+
+        _ = try await code.getMarketplaceListings(["sources": ["Composio"]])
+        XCTAssertEqual(mock.lastRequest?.url?.path, "/v3/code/marketplace/listings")
+        XCTAssertTrue(mock.lastRequest?.url?.query?.contains("sources=") ?? false)
+
+        _ = try await code.getMarketplaceFunctionCatalog([
+            "integrationViewId": "mpi_1", "pageSize": 25, "startingAfter": "GMAIL_A", "prefix": "GMAIL_",
+        ])
+        XCTAssertEqual(mock.lastRequest?.url?.path, "/v3/code/marketplace/integrations/mpi_1/catalog")
+        XCTAssertEqual(try query(mock), ["pageSize": "25", "startingAfter": "GMAIL_A", "prefix": "GMAIL_"])
+
+        _ = try await code.saveMarketplaceIntegration([
+            "listingViewId": "ml_composio_gmail_v1",
+            "composioApiKey": "placeholder-not-a-key",
+            "composioIntegrationName": "Composio",
+        ])
+        let sent = try body(mock)
+        XCTAssertEqual(sent["composioApiKey"] as? String, "placeholder-not-a-key")
+        XCTAssertEqual(sent["composioIntegrationName"] as? String, "Composio")
     }
 
     private func makeClient(_ mock: MockHTTPExecutor) throws -> NorbixHubClient {
@@ -98,6 +144,8 @@ final class HubCodeModuleTests: XCTestCase {
         ("getMarketplaceFunctionTokens", "GET", "/v3/code/marketplace/integrations/mpi_1/functions/mpf_1/tokens", { try await $0.getMarketplaceFunctionTokens(["integrationViewId": "mpi_1", "functionViewId": "mpf_1"]) }),
         ("invokeMarketplaceFunction", "POST", "/v3/code/marketplace/functions/mpf_1/invoke", { try await $0.invokeMarketplaceFunction(["functionViewId": "mpf_1"]) }),
         ("getMarketplaceFunctionRuns", "GET", "/v3/code/marketplace/functions/runs", { try await $0.getMarketplaceFunctionRuns([:]) }),
+        ("getMarketplaceCategories", "GET", "/v3/code/marketplace/categories", { try await $0.getMarketplaceCategories([:]) }),
+        ("discoverMarketplace", "GET", "/v3/code/marketplace/discover", { try await $0.discoverMarketplace(["category": "email"]) }),
         ("getCodeFunctions", "GET", "/v3/code/functions", { try await $0.getCodeFunctions([:]) }),
         ("getCodeFunctionQualifiers", "GET", "/v3/code/functions/qualifiers", { try await $0.getCodeFunctionQualifiers([:]) }),
         ("invokeCodeFunction", "POST", "/v3/code/functions/invoke", { try await $0.invokeCodeFunction([:]) }),
@@ -106,8 +154,8 @@ final class HubCodeModuleTests: XCTestCase {
     ]
 
     func testEveryRouteVerbAndPath() async throws {
-        XCTAssertEqual(routes.count, 44)
-        XCTAssertEqual(Set(routes.map { $0.name }).count, 44)
+        XCTAssertEqual(routes.count, 46)
+        XCTAssertEqual(Set(routes.map { $0.name }).count, 46)
 
         for route in routes {
             let mock = MockHTTPExecutor()
