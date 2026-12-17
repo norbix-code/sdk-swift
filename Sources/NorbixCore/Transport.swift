@@ -605,6 +605,53 @@ public final class Transport: @unchecked Sendable {
         return meta
     }
 
+    /// A request for one of the realtime routes (`/event-stream`,
+    /// `/event-heartbeat`, `/event-unregister`). They are not versioned. The
+    /// host, the credentials and the project / env / region headers come from
+    /// the config as it is NOW, like every call, so a renewed token is used on
+    /// the next connect and heartbeat.
+    public func realtimeRequest(path: String, method: String = "GET", query: [(String, String)] = []) throws -> URLRequest {
+        let snapshot = self.config
+        let baseUrl = usesProjectHost
+            ? NorbixDefaults.projectApiBaseUrl(snapshot.baseUrl, projectId: snapshot.projectId).project
+            : snapshot.baseUrl
+        let trimmed = baseUrl.hasSuffix("/") ? String(baseUrl.dropLast()) : baseUrl
+        guard var components = URLComponents(string: trimmed + path) else {
+            throw NorbixError(message: "Invalid URL", code: "NORBIX_NETWORK_ERROR")
+        }
+        if !query.isEmpty {
+            components.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) }
+        }
+        guard let url = components.url else {
+            throw NorbixError(message: "Invalid URL", code: "NORBIX_NETWORK_ERROR")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        for (k, v) in snapshot.defaultHeaders {
+            request.setValue(v, forHTTPHeaderField: k)
+        }
+        guard let token = Transport.token(from: snapshot.auth) else {
+            throw NorbixError(
+                message: "Not authenticated. Sign the user in (or set a bearer token) before opening the realtime stream.",
+                code: "NORBIX_NOT_AUTHENTICATED"
+            )
+        }
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if !snapshot.projectId.isEmpty {
+            request.setValue(snapshot.projectId, forHTTPHeaderField: "norbix-project-id")
+        }
+        if let accountId = snapshot.accountId, !accountId.isEmpty {
+            request.setValue(accountId, forHTTPHeaderField: "norbix-account-id")
+        }
+        if !snapshot.env.isEmpty && snapshot.env != "PROD" {
+            request.setValue(snapshot.env, forHTTPHeaderField: "norbix-env")
+        }
+        if let region = snapshot.region, !region.isEmpty {
+            request.setValue(region, forHTTPHeaderField: "nb-region")
+        }
+        return request
+    }
+
     /// Bearer token wins over API key when both are configured.
     private static func token(from auth: NorbixAuth) -> String? {
         switch auth {

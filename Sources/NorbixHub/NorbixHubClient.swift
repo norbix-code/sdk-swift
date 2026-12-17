@@ -171,6 +171,22 @@ public final class NorbixHubClient: Sendable {
         transport.config.auth = .unauthenticated
     }
 
+    /// A realtime client on the Hub host with this client's credentials (an
+    /// API key or a token). End-user apps use `NorbixApiClient.realtime()`.
+    public func realtime(
+        channels: [String] = [],
+        reconnect: NorbixRealtimeReconnect = .standard,
+        connector: SseConnecting = URLSessionSseConnector()
+    ) -> NorbixRealtimeClient {
+        let transport = self.transport
+        return NorbixRealtimeClient(
+            makeRequest: { path, method, query in try transport.realtimeRequest(path: path, method: method, query: query) },
+            channels: channels,
+            reconnect: reconnect,
+            connector: connector
+        )
+    }
+
     public func setBearerToken(_ token: String?) {
         if let token, !token.isEmpty {
             transport.config.auth = .bearerToken(token)
