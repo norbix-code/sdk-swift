@@ -26,6 +26,7 @@ for `GET` / `DELETE` and the JSON body otherwise.
 | `getMarketplaceListing` | `GET` | `/{version}/code/marketplace/listings/{ListingViewId}` | `project` |
 | `installMarketplaceWorkflow` | `POST` | `/{version}/code/marketplace/listings/{ListingViewId}/install-workflow` | `project` |
 | `getMarketplaceListingFunctionTokens` | `GET` | `/{version}/code/marketplace/listings/{ListingViewId}/functions/{FunctionKey}/tokens` | `project` |
+| `getMarketplaceListingTools` | `GET` | `/{version}/code/marketplace/listings/{ListingViewId}/tools` | `project` |
 | `getMarketplaceIntegrations` | `GET` | `/{version}/code/marketplace/integrations` | `project` |
 | `getMarketplaceIntegration` | `GET` | `/{version}/code/marketplace/integrations/{IntegrationViewId}` | `project` |
 | `saveMarketplaceIntegration` | `POST` | `/{version}/code/marketplace/integrations` | `project` |
@@ -128,6 +129,10 @@ A Composio connection has one function per tool. The tool catalog is paged —
 `prefix` (for example `GMAIL_`) and answers `hasMore`. A Code integration with
 provider `Composio` (`saveCodeIntegration`, a secret `apiKey`) can also be
 created on its own.
+
+Before any connection exists, `getMarketplaceListingTools(["listingViewId": …])`
+lists a listing's tools the same way (`pageSize`, `startingAfter`, `prefix`) and
+answers `tools`, `total` and `hasMore`.
 
 ## Marketplace function runs
 

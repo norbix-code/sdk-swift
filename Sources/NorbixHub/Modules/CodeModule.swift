@@ -165,6 +165,21 @@ public final class CodeModule: Sendable {
         )
     }
 
+    /// A listing's tools before any connection exists (a Composio listing's toolkit tools or
+    /// another listing's functions), sorted by key. Request: `listingViewId`, and optional
+    /// `pageSize` (1–100, default 25), `startingAfter` (the last key of the previous page),
+    /// `prefix` (key or name, any case). Answers `tools`, `total`, `hasMore`.
+    public func getMarketplaceListingTools(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
+        try await transport.send(
+            path: "/{version}/code/marketplace/listings/{ListingViewId}/tools",
+            method: "GET",
+            request: request,
+            scope: .project,
+            timeout: timeout,
+            bearerToken: bearerToken
+        )
+    }
+
     public func getMarketplaceIntegrations(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
         try await transport.send(
             path: "/{version}/code/marketplace/integrations",

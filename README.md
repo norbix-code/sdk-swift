@@ -168,7 +168,8 @@ listings with `source` `Composio`. Find them by capability with
 browse them with `getMarketplaceListings(["sources": ["Composio"]])`, and enable
 one with your own key (`composioApiKey`, write-only; `composioIntegrationName`).
 The tool catalog of a connection pages with `pageSize` / `startingAfter` /
-`prefix`. Details: [docs/hub/code.md](docs/hub/code.md#composio-listings-and-discovery).
+`prefix`; before connecting, `getMarketplaceListingTools(["listingViewId": …])`
+pages a listing's tools the same way (`tools`, `total`, `hasMore`). Details: [docs/hub/code.md](docs/hub/code.md#composio-listings-and-discovery).
 
 ## Custom base URL
 

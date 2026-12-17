@@ -71,6 +71,13 @@ final class HubCodeModuleTests: XCTestCase {
         XCTAssertEqual(mock.lastRequest?.url?.path, "/v3/code/marketplace/integrations/mpi_1/catalog")
         XCTAssertEqual(try query(mock), ["pageSize": "25", "startingAfter": "GMAIL_A", "prefix": "GMAIL_"])
 
+        _ = try await code.getMarketplaceListingTools([
+            "listingViewId": "ml_composio_gmail", "pageSize": 50, "startingAfter": "GMAIL_A", "prefix": "gmail_fetch",
+        ])
+        XCTAssertEqual(mock.lastRequest?.httpMethod, "GET")
+        XCTAssertEqual(mock.lastRequest?.url?.path, "/v3/code/marketplace/listings/ml_composio_gmail/tools")
+        XCTAssertEqual(try query(mock), ["pageSize": "50", "startingAfter": "GMAIL_A", "prefix": "gmail_fetch"])
+
         _ = try await code.saveMarketplaceIntegration([
             "integration": ["listingViewId": "ml_composio_gmail_v1"],
             "composioApiKey": "placeholder-not-a-key",
@@ -122,6 +129,7 @@ final class HubCodeModuleTests: XCTestCase {
         ("getMarketplaceListings", "GET", "/v3/code/marketplace/listings", { try await $0.getMarketplaceListings([:]) }),
         ("getMarketplaceListing", "GET", "/v3/code/marketplace/listings/lst_1", { try await $0.getMarketplaceListing(["listingViewId": "lst_1"]) }),
         ("getMarketplaceListingFunctionTokens", "GET", "/v3/code/marketplace/listings/lst_1/functions/fn-key/tokens", { try await $0.getMarketplaceListingFunctionTokens(["listingViewId": "lst_1", "functionKey": "fn-key"]) }),
+        ("getMarketplaceListingTools", "GET", "/v3/code/marketplace/listings/lst_1/tools", { try await $0.getMarketplaceListingTools(["listingViewId": "lst_1"]) }),
         ("getMarketplaceIntegrations", "GET", "/v3/code/marketplace/integrations", { try await $0.getMarketplaceIntegrations([:]) }),
         ("getMarketplaceIntegration", "GET", "/v3/code/marketplace/integrations/mpi_1", { try await $0.getMarketplaceIntegration(["integrationViewId": "mpi_1"]) }),
         ("saveMarketplaceIntegration", "POST", "/v3/code/marketplace/integrations", { try await $0.saveMarketplaceIntegration([:]) }),
@@ -158,8 +166,8 @@ final class HubCodeModuleTests: XCTestCase {
     ]
 
     func testEveryRouteVerbAndPath() async throws {
-        XCTAssertEqual(routes.count, 46)
-        XCTAssertEqual(Set(routes.map { $0.name }).count, 46)
+        XCTAssertEqual(routes.count, 47)
+        XCTAssertEqual(Set(routes.map { $0.name }).count, 47)
 
         for route in routes {
             let mock = MockHTTPExecutor()
