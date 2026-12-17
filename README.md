@@ -874,6 +874,63 @@ Push to `main`, `next`, or `beta`:
 
 Swift Package Manager consumers get new versions from git tags/releases.
 
+## Realtime events
+
+`client.realtime()` receives, live, the events a workflow `sse.publish` step
+or a trigger's SSE action sends to the signed-in user — no polling. It opens
+`/event-stream` on the project's API host with the user's token (read again at
+every connect, so a renewed token is used), keeps the subscription alive with
+heartbeats, and reconnects with backoff when the connection drops.
+
+```swift
+import NorbixApi
+import NorbixCore
+
+_ = try await norbix.login(.init(userName: "olivia@example.com", password: "…"))
+
+let realtime = norbix.realtime()                 // this user's own events
+realtime.on("picture.progress") { event in
+    // event.data: the step's mapped tokens + workflowId, runId, stepId
+    let percent = event.data["percent"]?.stringValue ?? "0"
+    Task { @MainActor in progress = Double(percent) ?? 0 }
+}
+realtime.onStatus { status in print("realtime:", status) }  // connecting, open, reconnecting, refused, closed
+try await realtime.connect()                     // returns once the stream is open
+// …
+realtime.close()
+```
+
+Or as an `AsyncStream` (SwiftUI `.task { }`):
+
+```swift
+.task {
+    let realtime = norbix.realtime()
+    let events = realtime.events()          // take the stream first: no event is missed
+    defer { realtime.close() }              // the view went away (the task is cancelled)
+    do { try await realtime.connect() } catch { return }
+    for await event in events where event.name == "picture.progress" {
+        if Task.isCancelled { break }
+        progress = event.data["percent"]?.doubleValue ?? 0
+    }
+}
+```
+
+- `event.name` is the step's `eventName` (default `workflow.step.{stepId}`),
+  `event.data` the payload's `data`, `event.decode(MyType.self)` decodes it.
+  `event.notificationId` is set when the step had `persist: true`.
+- Events sent to one user (`ToCurrentUser`, `ToSpecifiedUsers`) need no
+  channel. To also receive `ToAll` events:
+  `norbix.realtime(channels: [NorbixRealtimeChannel.inApp(projectId)])`.
+- A 401 / 403 / 404 on connect is final: `connect()` throws a `NorbixError`
+  (the gateway's `code`), the status is `refused`, there is no retry.
+- There is no replay: an event sent while the app was offline or in the
+  background is not sent again. When the status becomes `open`, read the
+  current state once (e.g. the record the workflow updates).
+- iOS suspends network connections in the background; call `close()` when the
+  app leaves the foreground and `connect()` again when it returns.
+- `NorbixRealtimeClient` keeps running until `close()`: keep a reference and
+  close it when the screen goes away.
+
 ## End-user AI chat and project AI settings
 
 `client.ai` (NorbixApi) is the end-user AI chat for a signed-in project user:

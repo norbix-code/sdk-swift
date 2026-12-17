@@ -178,6 +178,33 @@ public final class NorbixApiClient: Sendable {
         transport.config.auth = .unauthenticated
     }
 
+    /// A realtime client for the signed-in user: it receives the events a
+    /// workflow `sse.publish` step or a trigger's SSE action sends to this
+    /// user (and, with `NorbixRealtimeChannel.inApp(projectId)` in
+    /// `channels`, the ones sent to everyone). It uses this client's host and
+    /// credentials as they are at each connect, so sign the user in first.
+    ///
+    /// ```swift
+    /// let realtime = norbix.realtime()
+    /// realtime.on("picture.progress") { event in
+    ///     print(event.data["percent"]?.stringValue ?? "")
+    /// }
+    /// try await realtime.connect()
+    /// ```
+    public func realtime(
+        channels: [String] = [],
+        reconnect: NorbixRealtimeReconnect = .standard,
+        connector: SseConnecting = URLSessionSseConnector()
+    ) -> NorbixRealtimeClient {
+        let transport = self.transport
+        return NorbixRealtimeClient(
+            makeRequest: { path, method, query in try transport.realtimeRequest(path: path, method: method, query: query) },
+            channels: channels,
+            reconnect: reconnect,
+            connector: connector
+        )
+    }
+
     public func setBearerToken(_ token: String?) {
         if let token, !token.isEmpty {
             transport.config.auth = .bearerToken(token)
