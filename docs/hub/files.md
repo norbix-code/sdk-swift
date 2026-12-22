@@ -26,6 +26,14 @@
 | `makeFolderPrivate` | `POST` | `/{version}/files/folder/private` | `project` |
 | `getFileById` | `GET` | `/{version}/files/item/by-id` | `project` |
 | `getFileCopies` | `GET` | `/{version}/files/item/by-id/copies` | `project` |
+| `updateFilesMaxUploadSize` | `PATCH` | `/{version}/files/settings/max-upload-size` | `project` |
+
+## The biggest file
+
+`updateFilesMaxUploadSize` sets the biggest file the project accepts, for every
+environment: `maxUploadSizeMb`, 1 to 5120. A bigger upload is refused when it is
+committed, and an import from a link stops at the limit. The current value is
+`maxUploadSizeMb` on the project; none means 500.
 
 ## Public links
 
