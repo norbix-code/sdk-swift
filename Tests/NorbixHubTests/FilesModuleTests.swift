@@ -157,4 +157,21 @@ final class HubFilesModuleTests: XCTestCase {
         XCTAssertEqual(mock.lastRequest?.url?.path, "/v3/files/integrations/nbin_1/default")
         XCTAssertEqual(mock.lastRequest?.httpMethod, "PUT")
     }
+
+    // MARK: - Settings
+
+    func testUpdateFilesMaxUploadSizeSendsTheLimit() async throws {
+        let mock = MockHTTPExecutor()
+        let client = try makeClient(mock)
+
+        _ = try await client.files.updateFilesMaxUploadSize(["maxUploadSizeMb": 1024])
+
+        XCTAssertEqual(mock.lastRequest?.httpMethod, "PATCH")
+        XCTAssertEqual(mock.lastRequest?.url?.path, "/v3/files/settings/max-upload-size")
+        XCTAssertNil(mock.lastRequest?.url?.query)
+        let data = try XCTUnwrap(mock.lastRequest?.httpBody)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(sent.keys.sorted(), ["maxUploadSizeMb"])
+        XCTAssertEqual(sent["maxUploadSizeMb"] as? Int, 1024)
+    }
 }
