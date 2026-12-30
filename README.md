@@ -1003,11 +1003,11 @@ See [docs/api/membership.md](docs/api/membership.md#social-sign-in-and-link-iden
 
 ## Project settings, public config, MCP endpoint and AI service users
 
-- `hub.account`: `updateProjectAdminUrl`, `updateProjectLegalDocuments`,
-  `getAdminPortalStructure`, `assignAdminPortalServiceUser`. Saved legal
-  documents, the brand and the sign-in settings are always public.
-- `api.publicProjects`: `getPublicProjectConfig`, `getPublicProjectLegal` — no
-  sign-in; sent with no `Authorization` header.
+- `hub.account`: `updateProjectAdminUrl`, `getAdminPortalStructure`,
+  `assignAdminPortalServiceUser`. The brand and the sign-in settings are
+  always public.
+- `api.publicProjects`: `getPublicProjectConfig` — no sign-in; sent with no
+  `Authorization` header.
 - `hub.account`, AI service users: `createAiServiceUser`, `listAiServiceUsers`,
   `rotateAiServiceUserKey`, `revokeAiServiceUserKey`, `deleteAiServiceUser`.
 - `hub.account`, developer MCP endpoint: `sendMcpMessage`, `openMcpStream`,
@@ -1015,8 +1015,7 @@ See [docs/api/membership.md](docs/api/membership.md#social-sign-in-and-link-iden
   from the `Mcp-Session-Id` answer header.
 
 ```swift
-_ = try await hub.account.updateProjectLegalDocuments(["projectId": projectId, "termsMarkdown": "# Terms"])
-let terms = try await api.publicProjects.getPublicProjectLegal(projectId: projectId, kind: "terms")
+let config = try await api.publicProjects.getPublicProjectConfig(projectId: projectId)
 ```
 
 Tables and the MCP example: `docs/hub/account.md`, `docs/api/public_projects.md`.
