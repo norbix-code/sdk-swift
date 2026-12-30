@@ -708,20 +708,6 @@ public final class AccountModule: Sendable {
         )
     }
 
-    /// `PATCH /{version}/account/projects/{projectId}/settings/legal`
-    ///
-    /// Save the project's terms and privacy texts (Markdown): keys `termsMarkdown`, `privacyMarkdown`.
-    public func updateProjectLegalDocuments(_ request: [String: Any] = [:], timeout: TimeInterval? = nil, bearerToken: String? = nil) async throws -> Any? {
-        try await transport.send(
-            path: "/{version}/account/projects/{projectId}/settings/legal",
-            method: "PATCH",
-            request: request,
-            scope: .project,
-            timeout: timeout,
-            bearerToken: bearerToken
-        )
-    }
-
     /// `GET /{version}/account/projects/{projectId}/admin-portal/structure`
     ///
     /// The admin portal's structure for the project.

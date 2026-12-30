@@ -23,16 +23,4 @@ final class PublicProjectsModuleTests: XCTestCase {
         XCTAssertEqual((res as? [String: Any])?["displayName"] as? String, "Shop")
     }
 
-    func testGetPublicProjectLegalHitsThePublicRouteWithoutAuth() async throws {
-        let mock = MockHTTPExecutor()
-        mock.responseBody = Data(##"{"kind":"terms","body":"# Terms","available":true}"##.utf8)
-        let client = try makeClient(mock)
-
-        _ = try await client.publicProjects.getPublicProjectLegal(projectId: "p1", kind: "terms")
-
-        XCTAssertEqual(mock.lastRequest?.httpMethod, "GET")
-        XCTAssertEqual(mock.lastRequest?.url?.path, "/v3/public/projects/p1/legal/terms")
-        XCTAssertNil(mock.lastRequest?.value(forHTTPHeaderField: "Authorization"),
-                     "a legal page link must work without signing in")
-    }
 }

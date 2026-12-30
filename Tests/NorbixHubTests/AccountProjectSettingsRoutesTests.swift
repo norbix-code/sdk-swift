@@ -2,7 +2,7 @@ import XCTest
 @testable import NorbixHub
 import NorbixCore
 
-/// Every admin-portal and legal settings route on `account` and the method that calls it, checked on
+/// Every admin-portal settings route on `account` and the method that calls it, checked on
 /// the mock executor (verb, resolved path, auth and project headers). Never a
 /// real gateway, never a real provider.
 final class HubAccountProjectSettingsRoutesTests: XCTestCase {
@@ -10,13 +10,12 @@ final class HubAccountProjectSettingsRoutesTests: XCTestCase {
 
     private let cases: [Case] = [
             ("updateProjectAdminUrl", "PATCH", "/v3/account/projects/projectId1/settings/admin-url", { c in _ = try await c.account.updateProjectAdminUrl(["projectId": "projectId1", "probe": "value"]) }),
-            ("updateProjectLegalDocuments", "PATCH", "/v3/account/projects/projectId1/settings/legal", { c in _ = try await c.account.updateProjectLegalDocuments(["projectId": "projectId1", "probe": "value"]) }),
             ("getAdminPortalStructure", "GET", "/v3/account/projects/projectId1/admin-portal/structure", { c in _ = try await c.account.getAdminPortalStructure(["projectId": "projectId1", "probe": "value"]) }),
             ("assignAdminPortalServiceUser", "PUT", "/v3/account/projects/projectId1/settings/admin-portal/service-user", { c in _ = try await c.account.assignAdminPortalServiceUser(["projectId": "projectId1", "probe": "value"]) }),
     ]
 
     func testEveryRouteHitsTheExpectedPathAndVerb() async throws {
-        XCTAssertEqual(cases.count, 4)
+        XCTAssertEqual(cases.count, 3)
         for c in cases {
             let mock = MockHTTPExecutor()
             mock.responseBody = Data(#"{"responseStatus":{}}"#.utf8)
