@@ -30,6 +30,7 @@
 | `signInWithSocialProvider` | — | iOS / macOS / visionOS: begin → `ASWebAuthenticationSession` → complete | — |
 | `signInWithIdToken` | `POST` | `/{version}/membership/auth/social/{Provider}/id-token` | `unauthenticated` |
 | `signInWithApple` | `POST` | iOS / macOS / visionOS: Apple sheet → `/{version}/membership/auth/social/apple/id-token` | `unauthenticated` |
+| `mergeSocialSignIn` | `POST` | `/{version}/membership/auth/social/{Provider}/merge` — the merge step after `merge_required` | `unauthenticated` |
 | `verifyEmailAddress(token:)` | `POST` | `/{version}/membership/userauth/email-verification/confirm` | `optional` |
 | `resendEmailAddressVerification(email:)` | `POST` | `/{version}/membership/userauth/email-verification/resend` | `optional` |
 
@@ -259,6 +260,61 @@ let token = try await client.membership.exchangeSocialSignInCode(
 // token?["bearerToken"]: the project JWT (no refresh token; renewed through onSessionToken)
 ```
 
+### The merge step (`merge_required`)
+
+A person signs up with e-mail + password in a project that does not verify
+e-mails, then presses "Continue with Google" with the same e-mail. Joining on
+the provider's word alone would hand the account to whoever pre-registered
+with that address, so a trusted provider (Google, Apple, Facebook, GitHub)
+answers **`merge_required`** with a short-lived ticket instead of the old dead
+end (`email_in_use`). The app asks for the existing account's password once
+and calls `mergeSocialSignIn`: the gateway checks the password, marks the
+e-mail verified, links the provider and signs the person in. The ticket lives
+5 minutes and allows 5 password tries (each also counts toward the account's
+own lockout).
+
+**Native (`signInWithIdToken` / `signInWithApple`)** — the answer is a 409
+`CM-ERRORS-MEMBERSHIP-068`; `error.socialMergeRequired` reads it
+(`provider`, `ticket`, `email` masked, `message`, `nextStep`):
+
+```swift
+do {
+    try await client.membership.signInWithApple(presentationAnchor: view.window!)
+} catch let error as NorbixError {
+    if let merge = error.socialMergeRequired {
+        // Ask for the password of merge.email (o***@example.com), then — no codeVerifier after a native sign-in:
+        let auth = try await client.membership.mergeSocialSignIn(merge.provider, ticket: merge.ticket, password: typedPassword)
+        // the client now uses auth.bearerToken; the e-mail is verified and Apple is linked
+    }
+}
+```
+
+**Browser (`signInWithSocialProvider`, `completeNativeSocialSignIn`)** — the
+return page carries `?error=merge_required&provider=…&ticket=…&email=…` and
+the result is `.mergeRequired(provider:ticket:email:codeVerifier:)`. It hands
+the start's PKCE verifier back: pass it on, the gateway needs it.
+
+```swift
+switch try await client.membership.signInWithSocialProvider("google", returnUrl: returnUrl, presentationContextProvider: self) {
+case .signedIn(_, let auth):
+    break // the client now uses auth.bearerToken
+case .mergeRequired(let provider, let ticket, let email, let codeVerifier):
+    // Ask for the password of `email`, then:
+    let auth = try await client.membership.mergeSocialSignIn(provider, ticket: ticket, password: typedPassword, codeVerifier: codeVerifier)
+case .linkCode, .failed:
+    break
+}
+```
+
+`SocialSignInReturn.parse(url)` reads `ticket` and `email` too
+(`isMergeRequired`). A wrong password throws `CM-ERRORS-MEMBERSHIP-069` (401):
+`error.socialMergeAttemptsLeft` says how many tries remain; at `0` the ticket
+is spent and the sign-in starts over. `-070` (400, `ticket_invalid`: unknown,
+spent, expired, another provider, or a wrong / missing verifier) → start the
+sign-in again. An older gateway does not know the route (404) and keeps
+answering `email_in_use`. `mode` is not sent (the Swift SDK has no session
+mode).
+
 ### Link another provider to the signed-in user (yourself only)
 
 ```swift
@@ -292,7 +348,8 @@ _ = try await client.membership.linkIdentity(["userId": "usr_…", "code": linkC
 ### Errors
 
 On the app page or scheme URL (`error=…`, `.failed(error:)`): `access_denied`
-(or another provider error), `email_in_use`, `invite_only`, `user_blocked`,
+(or another provider error), `merge_required` (with `ticket` and `email` —
+answered as `.mergeRequired`, see "The merge step"), `email_in_use`, `invite_only`, `user_blocked`,
 `state_mismatch` (the callback came back in another browser, or the cookie
 was lost), `return_url_not_allowed`, `provider_not_available`,
 `integration_not_configured`, `provider_error`, `account_not_ready`,
@@ -306,8 +363,13 @@ From `signInWithIdToken` / `signInWithApple` (`NorbixError`):
 `CM-ERRORS-MEMBERSHIP-063` (the token was refused; `meta.Reason` says why —
 bad signature, wrong audience, expired, nonce, used before; also GitHub / X),
 `-049` (provider not offered), `-054` (sign-in refused: `email_in_use`,
-`invite_only`, …). In the SDK: `NORBIX_APPLE_NO_TOKEN` (Apple gave no
-identity token).
+`invite_only`, …), `-068` (409, the merge step: `error.socialMergeRequired`).
+In the SDK: `NORBIX_APPLE_NO_TOKEN` (Apple gave no identity token).
+
+From `mergeSocialSignIn` (`NorbixError`, every one with `context.Reason` and
+`context.NextStep`): `CM-ERRORS-MEMBERSHIP-069` (401, `wrong_password`,
+`context.AttemptsLeft` → `error.socialMergeAttemptsLeft`), `-070` (400,
+`ticket_invalid`), `-054` (`account_locked` or `user_blocked`).
 
 From the exchange and link calls (`NorbixError`): `CM-ERRORS-MEMBERSHIP-051`
 (code used, expired or unknown), `-055` (409, the provider account belongs to

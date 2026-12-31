@@ -33,8 +33,10 @@ public extension MembershipModule {
     ///   - prefersEphemeralWebBrowserSession: `true` shares no cookies with
     ///     the user's browser (no "signed in already" at the provider).
     ///   - env: the environment to sign in to (default: the client's).
-    /// - Returns: `.signedIn` (the client now uses the token), `.linkCode`
-    ///   or `.failed(error:)` — see `completeNativeSocialSignIn`.
+    /// - Returns: `.signedIn` (the client now uses the token), `.linkCode`,
+    ///   `.mergeRequired` (ask for the existing account's password, then
+    ///   `mergeSocialSignIn`) or `.failed(error:)` — see
+    ///   `completeNativeSocialSignIn`.
     /// - Throws: `ASWebAuthenticationSessionError.canceledLogin` when the user
     ///   closes the sheet; `NorbixError` when `returnUrl` has no app scheme
     ///   (`NORBIX_SOCIAL_RETURN_URL`), the session cannot start

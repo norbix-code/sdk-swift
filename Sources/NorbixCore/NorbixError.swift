@@ -314,6 +314,99 @@ extension NorbixError {
     }
 }
 
+/// The merge step of a social sign-in, read from a `NorbixError`
+/// (`error.socialMergeRequired`): a trusted provider (Google, Apple, Facebook,
+/// GitHub) proved an e-mail that a password account of the project has but
+/// never verified. Show one password step for that account (`email` is
+/// masked, `o***@example.com`) and call
+/// `membership.mergeSocialSignIn(provider, ticket:, password:, codeVerifier:)`.
+/// The ticket lives 5 minutes and allows 5 password tries.
+public struct SocialMergeRequired: Sendable, Equatable {
+    /// The provider of the answer: google, apple, facebook or github.
+    public let provider: String
+    /// The one-time merge ticket.
+    public let ticket: String
+    /// The existing account's e-mail, masked. `nil` from a gateway that did not send it.
+    public let email: String?
+    /// The gateway's explanation, for the person.
+    public let message: String?
+    /// What the app does now, in words (`context.NextStep`).
+    public let nextStep: String?
+
+    public init(provider: String, ticket: String, email: String? = nil, message: String? = nil, nextStep: String? = nil) {
+        self.provider = provider
+        self.ticket = ticket
+        self.email = email
+        self.message = message
+        self.nextStep = nextStep
+    }
+}
+
+extension NorbixError {
+    /// The gateway's code for the merge step of a social sign-in (HTTP 409):
+    /// the provider proved an e-mail that a password account has but never
+    /// verified. `context`: `Reason` `merge_required`, `NextStep`, `Provider`,
+    /// `Email` (masked), `Ticket`. Read it with `socialMergeRequired`.
+    public static let socialMergeRequiredErrorCode = "CM-ERRORS-MEMBERSHIP-068"
+    /// The merge route's "wrong password" (HTTP 401): `context.AttemptsLeft`
+    /// says how many tries remain on the ticket (`socialMergeAttemptsLeft`);
+    /// at 0 the ticket is spent and the sign-in starts over.
+    public static let socialMergeWrongPasswordErrorCode = "CM-ERRORS-MEMBERSHIP-069"
+    /// The merge route's "ticket invalid" (HTTP 400): unknown, spent, expired,
+    /// of another provider, or the PKCE verifier is wrong or missing. Start
+    /// the sign-in again.
+    public static let socialMergeTicketInvalidErrorCode = "CM-ERRORS-MEMBERSHIP-070"
+
+    /// The merge step, when this error is the `merge_required` answer of a
+    /// social sign-in (`socialMergeRequiredErrorCode`, as the error's own
+    /// code or any entry of `errors`, with a `Ticket` and a `Provider` in
+    /// that entry's `context`); `nil` for every other error. The error stays
+    /// a plain `NorbixError`, so older `catch` blocks keep working.
+    ///
+    /// ```swift
+    /// } catch let error as NorbixError {
+    ///     if let merge = error.socialMergeRequired {
+    ///         // ask for the password of merge.email, then:
+    ///         try await client.membership.mergeSocialSignIn(merge.provider, ticket: merge.ticket, password: typed)
+    ///     }
+    /// }
+    /// ```
+    public var socialMergeRequired: SocialMergeRequired? {
+        let item = errors.first { $0.errorCode == Self.socialMergeRequiredErrorCode }
+        guard item != nil || code == Self.socialMergeRequiredErrorCode else { return nil }
+        // The values travel in the error's own `context`; `responseStatus.meta` is read too.
+        let context = item?.context ?? errors.first { !$0.context.isEmpty }?.context ?? [:]
+        func value(_ key: String) -> String? {
+            let text = context[key] ?? meta[key]
+            return text?.isEmpty == false ? text : nil
+        }
+        guard let ticket = value("Ticket"), let provider = value("Provider") else { return nil }
+        return SocialMergeRequired(
+            provider: provider, ticket: ticket, email: value("Email"),
+            message: item?.message ?? message, nextStep: value("NextStep")
+        )
+    }
+
+    /// `true` when this is the `merge_required` answer of a social sign-in (`socialMergeRequired`).
+    public var isSocialMergeRequired: Bool { socialMergeRequired != nil }
+
+    /// The merge step, when `error` is a `NorbixError` that carries it.
+    public static func socialMergeRequired(_ error: Error) -> SocialMergeRequired? {
+        (error as? NorbixError)?.socialMergeRequired
+    }
+
+    /// How many password tries remain on the merge ticket, when this error is
+    /// the merge route's "wrong password" (`socialMergeWrongPasswordErrorCode`,
+    /// `context.AttemptsLeft`); `nil` for every other error. `0` means the
+    /// ticket is spent: start the social sign-in again.
+    public var socialMergeAttemptsLeft: Int? {
+        let item = errors.first { $0.errorCode == Self.socialMergeWrongPasswordErrorCode }
+        guard item != nil || code == Self.socialMergeWrongPasswordErrorCode else { return nil }
+        let text = item?.context["AttemptsLeft"] ?? meta["AttemptsLeft"] ?? ""
+        return Int(text)
+    }
+}
+
 /// One error inside the gateway's `responseStatus.errors` list.
 public struct NorbixErrorItem: Sendable, Equatable {
     /// The gateway's own code, e.g. `CM-ERRORS-FILES-016`.
