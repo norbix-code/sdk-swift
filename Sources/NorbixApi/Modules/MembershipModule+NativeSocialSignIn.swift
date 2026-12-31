@@ -35,32 +35,51 @@ public struct NativeSocialSignInStart: Sendable, Equatable {
 
 /// The values the gateway puts on the app's `returnUrl` when it sends the
 /// user back: `?code=…&provider=…` after a sign-in, `&intent=link` after a
-/// link start, or `?error=…`.
+/// link start, `?error=merge_required&provider=…&ticket=…&email=…` for the
+/// merge step, or `?error=…`.
 public struct SocialSignInReturn: Sendable, Equatable {
     public let code: String?
     public let provider: String?
     public let intent: String?
-    /// `access_denied` (or another provider error), `email_in_use`,
-    /// `invite_only`, `user_blocked`, `state_mismatch`,
-    /// `return_url_not_allowed`, `provider_not_available`,
+    /// `access_denied` (or another provider error), `merge_required` (with
+    /// `ticket`), `email_in_use`, `invite_only`, `user_blocked`,
+    /// `state_mismatch`, `return_url_not_allowed`, `provider_not_available`,
     /// `integration_not_configured`, `provider_error`, `account_not_ready`,
     /// `no_users_database`, `sign_in_refused` or `no_code`.
     public let error: String?
+    /// The merge ticket of a `merge_required` return (5 minutes, 5 password
+    /// tries): ask for the existing account's password and call
+    /// `mergeSocialSignIn`. `nil` for every other return.
+    public let ticket: String?
+    /// The existing account's e-mail, masked (`o***@example.com`), on a
+    /// `merge_required` return: shown to the person, never the full address.
+    public let email: String?
 
     /// True when the code is a link code (`intent=link`): finish it with
     /// `linkIdentity`, not with the sign-in exchange.
     public var isLink: Bool { intent == "link" }
 
-    public init(code: String? = nil, provider: String? = nil, intent: String? = nil, error: String? = nil) {
+    /// True when the gateway asks for the merge step (`error=merge_required`
+    /// with a `ticket` and a `provider`): the provider proved an e-mail that a
+    /// password account of the project has but never verified.
+    public var isMergeRequired: Bool { error == "merge_required" && ticket != nil && provider != nil }
+
+    public init(
+        code: String? = nil, provider: String? = nil, intent: String? = nil, error: String? = nil,
+        ticket: String? = nil, email: String? = nil
+    ) {
         self.code = code
         self.provider = provider
         self.intent = intent
         self.error = error
+        self.ticket = ticket
+        self.email = email
     }
 
-    /// Reads `code`, `provider`, `intent` and `error` from the query of the
-    /// callback URL (an app scheme such as `com.example.app://auth/callback?…`
-    /// or a universal link). Empty values count as missing. Never throws.
+    /// Reads `code`, `provider`, `intent`, `error`, `ticket` and `email` from
+    /// the query of the callback URL (an app scheme such as
+    /// `com.example.app://auth/callback?…` or a universal link). Empty values
+    /// count as missing. Never throws.
     public static func parse(_ callbackUrl: URL) -> SocialSignInReturn {
         let items = URLComponents(url: callbackUrl, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ name: String) -> String? {
@@ -68,7 +87,8 @@ public struct SocialSignInReturn: Sendable, Equatable {
             return v
         }
         return SocialSignInReturn(
-            code: value("code"), provider: value("provider"), intent: value("intent"), error: value("error")
+            code: value("code"), provider: value("provider"), intent: value("intent"), error: value("error"),
+            ticket: value("ticket"), email: value("email")
         )
     }
 }
@@ -82,6 +102,14 @@ public enum SocialSignInResult: Sendable, Equatable {
     /// finish it with `linkIdentity(["userId": …, "code": code, "codeVerifier": …])`
     /// as the same signed-in user.
     case linkCode(provider: String, code: String)
+    /// The merge step (`error=merge_required`): the provider proved an e-mail
+    /// that a password account of the project has but never verified. Nothing
+    /// was called. Ask for that account's password (`email` is masked) and
+    /// call `mergeSocialSignIn(provider, ticket:, password:, codeVerifier:)`
+    /// with the `codeVerifier` handed back here — it is the start's PKCE
+    /// verifier, and the gateway needs it. The ticket lives 5 minutes and
+    /// allows 5 password tries.
+    case mergeRequired(provider: String, ticket: String, email: String?, codeVerifier: String)
     /// The callback carried `error=…` (or no code: `no_code`). Nothing was called.
     case failed(error: String, provider: String?)
 }
@@ -147,6 +175,10 @@ public extension MembershipModule {
     /// Completes a native social sign-in from the callback URL the auth
     /// session returned (no platform dependency).
     ///
+    /// - `error=merge_required&ticket=…&provider=…` →
+    ///   `.mergeRequired(provider:ticket:email:codeVerifier:)`, no call: ask
+    ///   for the existing account's password and call `mergeSocialSignIn`
+    ///   with the verifier handed back.
     /// - `error=…` → `.failed(error:provider:)`, no call.
     /// - `intent=link` → `.linkCode(provider:code:)`, no call (finish with
     ///   `linkIdentity` and the same verifier).
@@ -163,6 +195,9 @@ public extension MembershipModule {
         callbackUrl: URL, codeVerifier: String, env: String? = nil
     ) async throws -> SocialSignInResult {
         let back = SocialSignInReturn.parse(callbackUrl)
+        if back.isMergeRequired, let provider = back.provider, let ticket = back.ticket {
+            return .mergeRequired(provider: provider, ticket: ticket, email: back.email, codeVerifier: codeVerifier)
+        }
         if let error = back.error {
             return .failed(error: error, provider: back.provider)
         }
@@ -220,7 +255,10 @@ public extension MembershipModule {
     ///   - env: the environment to sign in to (default: the client's).
     /// - Throws: `NorbixError`: `CM-ERRORS-MEMBERSHIP-063` (token refused,
     ///   `meta.Reason`), `-049` (provider not offered), `-054` (sign-in
-    ///   refused: `email_in_use`, `invite_only`, …).
+    ///   refused: `email_in_use`, `invite_only`, …), `-068` (409, the merge
+    ///   step: `error.socialMergeRequired` carries the ticket and the masked
+    ///   e-mail — ask for the existing account's password and call
+    ///   `mergeSocialSignIn`).
     @discardableResult
     func signInWithIdToken(
         provider: String,
@@ -241,7 +279,56 @@ public extension MembershipModule {
         )
     }
 
-    /// Sends a social sign-in call (exchange or ID token) with no
+    /// The merge step of a social sign-in: joins the provider to the existing
+    /// password account once the person typed that account's password.
+    ///
+    /// A trusted provider (Google, Apple, Facebook, GitHub) proved an e-mail
+    /// that a password account of the project has but never verified. Instead
+    /// of a dead end the sign-in answered `merge_required`: `signInWithIdToken`
+    /// / `signInWithApple` threw a `NorbixError` whose `socialMergeRequired`
+    /// carries the ticket, and the browser way answered
+    /// `.mergeRequired(provider:ticket:email:codeVerifier:)`.
+    ///
+    /// `POST /{version}/membership/auth/social/{provider}/merge`, no
+    /// credentials, `norbix-env` = `env`. The gateway checks the password,
+    /// marks the e-mail verified, links the provider and answers like the code
+    /// exchange. The client then uses the new token, as after `login`.
+    ///
+    /// - Parameters:
+    ///   - provider: the provider of the `merge_required` answer (google,
+    ///     apple, facebook or github).
+    ///   - ticket: the ticket of the `merge_required` answer. It lives 5
+    ///     minutes and allows 5 password tries.
+    ///   - password: the existing account's password, typed by the person. The
+    ///     SDK never keeps it.
+    ///   - codeVerifier: the PKCE verifier of the browser start (the
+    ///     `.mergeRequired` case hands it back). Required when the start had a
+    ///     challenge; leave it out after a native ID-token sign-in.
+    ///   - env: the environment of the sign-in (default: the client's).
+    /// - Throws: `NorbixError`: `CM-ERRORS-MEMBERSHIP-069` (401, wrong
+    ///   password; `socialMergeAttemptsLeft` says how many tries remain, 0 =
+    ///   the ticket is spent), `-070` (400, the ticket is unknown, spent,
+    ///   expired, of another provider, or the verifier is wrong or missing —
+    ///   start the sign-in again), `-054` (`context.Reason` `account_locked`
+    ///   or `user_blocked`). An older gateway answers 404.
+    @discardableResult
+    func mergeSocialSignIn(
+        _ provider: String,
+        ticket: String,
+        password: String,
+        codeVerifier: String? = nil,
+        env: String? = nil
+    ) async throws -> AuthResponse {
+        try await sendSocialSignIn(
+            path: "/{version}/membership/auth/social/{Provider}/merge",
+            request: SocialMergeRequest.body(
+                provider: provider, ticket: ticket, password: password, codeVerifier: codeVerifier
+            ),
+            env: env
+        )
+    }
+
+    /// Sends a social sign-in call (exchange, ID token or merge) with no
     /// credentials, maps the answer to `AuthResponse` and signs the client in.
     private func sendSocialSignIn(path: String, request: [String: Any], env: String?) async throws -> AuthResponse {
         let answer: SocialSignInTokenAnswer = try await transport.send(
@@ -283,6 +370,18 @@ enum SocialIdTokenRequest {
         put("rawNonce", rawNonce)
         put("givenName", givenName)
         put("familyName", familyName)
+        return body
+    }
+}
+
+/// Builds the request of `mergeSocialSignIn` (`MergeSocialSignInRequest`:
+/// `ticket`, `password`, optional `codeVerifier`; `mode` is not sent — the
+/// Swift SDK has no session mode). An empty verifier is left out, so the
+/// gateway never sees `""` after a native ID-token sign-in.
+enum SocialMergeRequest {
+    static func body(provider: String, ticket: String, password: String, codeVerifier: String?) -> [String: Any] {
+        var body: [String: Any] = ["provider": provider, "ticket": ticket, "password": password]
+        if let codeVerifier, !codeVerifier.isEmpty { body["codeVerifier"] = codeVerifier }
         return body
     }
 }

@@ -995,6 +995,14 @@ provider.
 - **Web:** `socialSignInUrl(_:returnUrl:codeChallenge:env:)` (or the public
   config's `startUrl`), then `exchangeSocialSignInCode` on the return page.
 - **Link:** `startLinkIdentity` and `linkIdentity`.
+- **The merge step:** when the provider's e-mail belongs to a password account
+  that never verified it, the sign-in answers `merge_required` instead of a
+  dead end — a 409 whose `error.socialMergeRequired` carries the ticket and
+  the masked e-mail (native), or `.mergeRequired(provider:ticket:email:codeVerifier:)`
+  (browser). Ask for that account's password once and call
+  `mergeSocialSignIn(provider, ticket:, password:, codeVerifier:)`: the e-mail
+  is verified, the provider linked, the person signed in. Wrong password →
+  `error.socialMergeAttemptsLeft` (5 tries, 5 minutes).
 - OAuth modes are gone: no `mode` parameter any more.
 - Not run on a device or simulator yet; checked by unit tests and by
   compiling for every Apple platform.
